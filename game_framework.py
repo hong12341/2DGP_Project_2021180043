@@ -24,7 +24,7 @@ def quit():
 
 
 def run(initial_state, width, height):
-    global _running
+    global _current_state, _running
 
     open_canvas(width, height)
     _running = True
