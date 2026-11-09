@@ -1,7 +1,7 @@
 from pico2d import SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_UP
 from pico2d import SDLK_a, SDLK_d, SDLK_s, SDLK_w, load_image
 
-from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, asset_path
+from game_config import WORLD_HEIGHT, WORLD_WIDTH, asset_path
 
 
 class Player:
@@ -11,8 +11,8 @@ class Player:
 
     def __init__(self):
         self.image = load_image(asset_path("player_sheet.png"))
-        self.x = SCREEN_WIDTH / 2
-        self.y = SCREEN_HEIGHT / 2
+        self.x = WORLD_WIDTH / 2
+        self.y = WORLD_HEIGHT / 2
         self.animation_time = 0.0
         self.facing_left = False
         self.health = 100
@@ -34,11 +34,12 @@ class Player:
             if horizontal:
                 self.facing_left = horizontal < 0
 
-        self.x = max(42, min(SCREEN_WIDTH - 42, self.x))
-        self.y = max(42, min(SCREEN_HEIGHT - 42, self.y))
+        self.x = max(42, min(WORLD_WIDTH - 42, self.x))
+        self.y = max(42, min(WORLD_HEIGHT - 42, self.y))
 
-    def draw(self):
+    def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         if self.facing_left:
             self.image.clip_composite_draw(
                 frame * self.FRAME_SIZE,
@@ -47,10 +48,10 @@ class Player:
                 self.FRAME_SIZE,
                 0,
                 "h",
-                self.x,
-                self.y,
-                80,
-                80,
+                screen_x,
+                screen_y,
+                72,
+                72,
             )
         else:
             self.image.clip_draw(
@@ -58,8 +59,8 @@ class Player:
                 0,
                 self.FRAME_SIZE,
                 self.FRAME_SIZE,
-                self.x,
-                self.y,
-                80,
-                80,
+                screen_x,
+                screen_y,
+                72,
+                72,
             )

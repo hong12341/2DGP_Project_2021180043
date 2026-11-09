@@ -26,8 +26,9 @@ class Slime:
             self.y += dy / distance * self.speed * speed_multiplier * delta_time
             self.facing_left = dx < 0
 
-    def draw(self):
+    def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         if self.facing_left:
             self.image.clip_composite_draw(
                 frame * self.FRAME_SIZE,
@@ -36,8 +37,8 @@ class Slime:
                 self.FRAME_SIZE,
                 0,
                 "h",
-                self.x,
-                self.y,
+                screen_x,
+                screen_y,
                 self.FRAME_SIZE,
                 self.FRAME_SIZE,
             )
@@ -47,8 +48,8 @@ class Slime:
                 0,
                 self.FRAME_SIZE,
                 self.FRAME_SIZE,
-                self.x,
-                self.y,
+                screen_x,
+                screen_y,
                 self.FRAME_SIZE,
                 self.FRAME_SIZE,
             )
