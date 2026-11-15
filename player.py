@@ -65,27 +65,13 @@ class Player:
         source_y = self.facing_direction * self.FRAME_SIZE
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         bob = (0, 2, 0, -1)[frame] if self.is_moving else 0
-        if self.facing_direction == self.LEFT:
-            self.image.clip_composite_draw(
-                frame * self.FRAME_SIZE,
-                source_y,
-                self.FRAME_SIZE,
-                self.FRAME_SIZE,
-                0,
-                "h",
-                screen_x,
-                screen_y + bob,
-                72,
-                72,
-            )
-        else:
-            self.image.clip_draw(
-                frame * self.FRAME_SIZE,
-                source_y,
-                self.FRAME_SIZE,
-                self.FRAME_SIZE,
-                screen_x,
-                screen_y + bob,
-                72,
-                72,
-            )
+        self.image.clip_draw(
+            frame * self.FRAME_SIZE,
+            source_y,
+            self.FRAME_SIZE,
+            self.FRAME_SIZE,
+            screen_x,
+            screen_y + bob,
+            72,
+            72,
+        )
