@@ -4,8 +4,9 @@ FONT_SOURCE_TEXT = (
     "범위와둔화강화충격파주기적으로피해위력최대체력증가폭탄보이는에게투척수량주기"
     "수리검주위를돌며공격개수거리속도자석경험치획득공격력모든도끼투척사거리더빠르고멀리날아감"
     "현재다음치어둠의숲슬라임생존자또는클릭으로시작준비하는중불러오는중"
+    "기본공격이레이저광선으로변경관통무작위"
 )
-GLYPH_CHARS = "0123456789 /%" + "".join(dict.fromkeys(FONT_SOURCE_TEXT))
+GLYPH_CHARS = "0123456789 /%()" + "".join(dict.fromkeys(FONT_SOURCE_TEXT))
 CELL_WIDTH = 48
 CELL_HEIGHT = 56
 COLUMNS = 16
