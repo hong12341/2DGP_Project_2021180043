@@ -41,18 +41,19 @@ _bomb_timer = 0.0
 _shockwave_timer = 0.0
 _shuriken_cooldowns = {}
 _shuriken_image = None
+_skill_icons = {}
 _floor_details = []
 
 _UPGRADE_INFO = {
-    "laser": ("LASER", "PIERCING BEAM", "BASIC ATTACK"),
-    "ice": ("FREEZE", "SLOW NEARBY", "WIDER AND SLOWER"),
-    "shockwave": ("SHOCKWAVE", "AREA DAMAGE", "FASTER AND STRONGER"),
-    "max_health": ("MAX HP", "MAX HP +20", "MAX ONLY"),
-    "bomb": ("BOMB", "MORE BOMBS", "FASTER BOMB CYCLE"),
-    "shuriken": ("SHURIKEN", "ORBITING DAMAGE", "MORE FAST FAR"),
-    "magnet": ("MAGNET", "PICKUP RANGE UP", "WIDER RANGE"),
-    "attack_power": ("ATTACK POWER", "ALL DAMAGE +20 PCT", "BASIC AND SKILLS"),
-    "axe_upgrade": ("AXE UPGRADE", "FASTER FARTHER", "AXE ONLY"),
+    "laser": ("레이저", "적 관통 빛줄기"),
+    "ice": ("빙결", "주변 적 둔화"),
+    "shockwave": ("충격파", "주기적 범위 피해"),
+    "max_health": ("최대 체력", "최대 체력 20 증가"),
+    "bomb": ("폭탄", "화면 속 적에게 투척"),
+    "shuriken": ("수리검", "주위를 돌며 공격"),
+    "magnet": ("자석", "경험치 획득 범위"),
+    "attack_power": ("공격력", "모든 공격 피해 증가"),
+    "axe_upgrade": ("도끼 강화", "도끼 속도와 사거리 증가"),
 }
 _UPGRADE_IDS = tuple(_UPGRADE_INFO)
 
@@ -508,7 +509,7 @@ def _draw_background(is_night):
 
 
 def _draw_hud(is_night):
-    pixel_ui.draw_text("HP", 28, SCREEN_HEIGHT - 42, (250, 220, 184), scale=3)
+    pixel_ui.draw_text("체력", 28, SCREEN_HEIGHT - 42, (250, 220, 184), scale=0.9)
     pixel_ui.draw_bar(
         76,
         SCREEN_HEIGHT - 44,
@@ -517,8 +518,8 @@ def _draw_hud(is_night):
         _player.health / _player.max_health,
         (214, 83, 74),
     )
-    pixel_ui.draw_text("LV", 28, SCREEN_HEIGHT - 76, (250, 220, 184), scale=3)
-    pixel_ui.draw_text(str(_player.level), 62, SCREEN_HEIGHT - 76, (255, 227, 120), scale=3)
+    pixel_ui.draw_text("레벨", 28, SCREEN_HEIGHT - 76, (250, 220, 184), scale=0.9)
+    pixel_ui.draw_text(str(_player.level), 80, SCREEN_HEIGHT - 76, (255, 227, 120), scale=0.9)
     needed_experience = _player.level * 5
     pixel_ui.draw_bar(
         96,
@@ -533,11 +534,11 @@ def _draw_hud(is_night):
     cycle_time = _elapsed % cycle_length
     is_night_now = cycle_time >= DAY_SECONDS
     pixel_ui.draw_text(
-        "NIGHT" if is_night_now else "DAY",
+        "밤" if is_night_now else "낮",
         SCREEN_WIDTH - 154,
         SCREEN_HEIGHT - 41,
         (171, 210, 149) if is_night_now else (255, 221, 130),
-        scale=3,
+        scale=1.1,
     )
     pixel_ui.draw_bar(
         SCREEN_WIDTH - 154,
@@ -554,8 +555,8 @@ def _draw_level_up():
     draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 185, filled=True)
     draw_rectangle(220, 204, 1060, 516, 25, 43, 37, 250, filled=True)
     draw_rectangle(220, 204, 1060, 516, 199, 157, 86)
-    pixel_ui.draw_text("LEVEL UP", 550, 462, (255, 227, 120), scale=5, spacing=3)
-    pixel_ui.draw_text("PRESS 1 2 OR 3", 520, 428, (226, 218, 172), scale=3)
+    pixel_ui.draw_text_center("레벨 상승", SCREEN_WIDTH / 2, 462, (255, 227, 120), scale=1.5)
+    pixel_ui.draw_text_center("1 2 3 중 선택", SCREEN_WIDTH / 2, 428, (226, 218, 172), scale=1.0)
 
     card_width = 236
     gap = 22
@@ -564,19 +565,36 @@ def _draw_level_up():
     for index, upgrade in enumerate(_upgrade_choices):
         x = first_x + index * (card_width + gap)
         pixel_ui.draw_bar(x, 238, card_width, 180, 0, (146, 205, 103), background=(38, 63, 49))
-        pixel_ui.draw_text(str(index + 1), x + 108, 386, (255, 227, 120), scale=4)
-        title, description, detail = _UPGRADE_INFO[upgrade]
+        pixel_ui.draw_text(str(index + 1), x + 14, 386, (255, 227, 120), scale=0.9)
+        icon = _skill_icons.get(upgrade)
+        if icon is None:
+            icon = load_image(asset_path(f"skill_{upgrade}.png"))
+            _skill_icons[upgrade] = icon
+        icon.draw(x + 50, 365, 52, 52)
+        title, description = _UPGRADE_INFO[upgrade]
         current_level = _player.ability_levels[upgrade]
-        pixel_ui.draw_text(title, x + 18, 348, (242, 239, 213), scale=2, spacing=1)
-        pixel_ui.draw_text(description, x + 18, 316, (145, 220, 177), scale=2, spacing=1)
-        pixel_ui.draw_text(detail, x + 18, 286, (184, 202, 180), scale=2, spacing=1)
+        description_scale = min(0.78, (card_width - 32) / (len(description) * 22))
         pixel_ui.draw_text(
-            f"LV {current_level + 1} OF {MAX_ABILITY_LEVEL}",
+            title,
+            x + 88,
+            356,
+            (242, 239, 213),
+            scale=0.95,
+        )
+        pixel_ui.draw_text(
+            description,
+            x + 16,
+            302,
+            (145, 220, 177),
+            scale=description_scale,
+            spacing=0,
+        )
+        pixel_ui.draw_text(
+            f"레벨 {current_level + 1} / {MAX_ABILITY_LEVEL}",
             x + 18,
-            254,
+            260,
             (255, 227, 120),
-            scale=2,
-            spacing=1,
+            scale=0.85,
         )
 
 
@@ -586,15 +604,34 @@ def _draw_skill_effects():
     ice_level = _player.ability_levels["ice"]
     if ice_level:
         screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
+        center_x = int(round(screen_x))
+        center_y = int(round(screen_y))
+        ice_radius = 80 + ice_level * 32
+        draw_circle(center_x, center_y, ice_radius, 44, 142, 226, 32, True)
         draw_circle(
-            screen_x,
-            screen_y,
-            80 + ice_level * 32,
+            center_x,
+            center_y,
+            ice_radius,
             80,
             190,
             255,
-            105,
+            185,
         )
+        draw_circle(center_x, center_y, max(2, ice_radius - 7), 151, 226, 255, 90)
+        for index in range(8):
+            angle = _elapsed * 0.8 + math.tau * index / 8
+            frost_x = center_x + math.cos(angle) * ice_radius * 0.72
+            frost_y = center_y + math.sin(angle) * ice_radius * 0.72
+            draw_circle(
+                int(round(frost_x)),
+                int(round(frost_y)),
+                3,
+                190,
+                243,
+                255,
+                220,
+                True,
+            )
 
     shuriken_level = _player.ability_levels["shuriken"]
     if shuriken_level:
@@ -611,18 +648,18 @@ def _draw_skill_effects():
 
     for ring in _skill_rings:
         progress = 1 - ring["remaining"] / ring["duration"]
-        radius = max(2, ring["radius"] * progress)
+        radius = max(2, int(round(ring["radius"] * progress)))
         screen_x, screen_y = _camera.world_to_screen(ring["x"], ring["y"])
-        draw_circle(screen_x, screen_y, radius, *ring["color"], 220)
+        draw_circle(int(round(screen_x)), int(round(screen_y)), radius, *ring["color"], 220)
 
 
 def _draw_game_over():
     draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 185, filled=True)
     draw_rectangle(430, 268, 850, 442, 25, 43, 37, 245, filled=True)
     draw_rectangle(430, 268, 850, 442, 199, 110, 80)
-    pixel_ui.draw_text("GAME OVER", 535, 370, (244, 139, 102), scale=6, spacing=3)
-    pixel_ui.draw_text("ENTER RESTART", 526, 326, (226, 218, 172), scale=3, spacing=2)
-    pixel_ui.draw_text("ESC TITLE", 562, 294, (153, 191, 142), scale=3, spacing=2)
+    pixel_ui.draw_text_center("모험 종료", SCREEN_WIDTH / 2, 370, (244, 139, 102), scale=1.5)
+    pixel_ui.draw_text_center("엔터를 눌러 다시 시작", SCREEN_WIDTH / 2, 326, (226, 218, 172), scale=0.95)
+    pixel_ui.draw_text_center("이스케이프를 눌러 제목 화면으로", SCREEN_WIDTH / 2, 294, (153, 191, 142), scale=0.8)
 
 
 def draw():

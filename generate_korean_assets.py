@@ -1,0 +1,148 @@
+from pathlib import Path
+
+from PIL import Image, ImageDraw, ImageFont
+
+from korean_font import CELL_HEIGHT, CELL_WIDTH, COLUMNS, GLYPH_CHARS, PALETTE_COLORS, ROWS
+
+
+ROOT = Path(__file__).resolve().parent
+REGULAR_FONT = Path("C:/Windows/Fonts/malgun.ttf")
+BOLD_FONT = Path("C:/Windows/Fonts/malgunbd.ttf")
+
+
+def _load_font(size, bold=False):
+    path = BOLD_FONT if bold and BOLD_FONT.exists() else REGULAR_FONT
+    return ImageFont.truetype(str(path), size)
+
+
+def _make_font_atlas():
+    atlas = Image.new(
+        "RGBA",
+        (COLUMNS * CELL_WIDTH, len(PALETTE_COLORS) * ROWS * CELL_HEIGHT),
+        (0, 0, 0, 0),
+    )
+    draw = ImageDraw.Draw(atlas)
+    font = _load_font(38, bold=True)
+    for palette_index, color in enumerate(PALETTE_COLORS):
+        for glyph_index, character in enumerate(GLYPH_CHARS):
+            column = glyph_index % COLUMNS
+            row = glyph_index // COLUMNS
+            left = column * CELL_WIDTH
+            top = (palette_index * ROWS + row) * CELL_HEIGHT
+            bounds = draw.textbbox((0, 0), character, font=font)
+            text_width = bounds[2] - bounds[0]
+            text_height = bounds[3] - bounds[1]
+            draw.text(
+                (
+                    left + (CELL_WIDTH - text_width) / 2 - bounds[0],
+                    top + (CELL_HEIGHT - text_height) / 2 - bounds[1],
+                ),
+                character,
+                font=font,
+                fill=color,
+            )
+    atlas.save(ROOT / "korean_font.png")
+
+
+def _centered_text(draw, text, y, font, color, width=1280):
+    bounds = draw.textbbox((0, 0), text, font=font)
+    text_width = bounds[2] - bounds[0]
+    draw.text(((width - text_width) / 2 - bounds[0], y), text, font=font, fill=color)
+
+
+def _make_korean_screens():
+    ivory = (247, 244, 216)
+    mint = (147, 226, 178)
+
+    title = Image.open(ROOT / "title_screen.png").convert("RGB")
+    draw = ImageDraw.Draw(title)
+    draw.rectangle((70, 132, 1210, 302), fill=(20, 48, 56))
+    _centered_text(draw, "슬라임 생존자", 151, _load_font(76, bold=True), ivory)
+    _centered_text(draw, "어둠의 숲에서 끝까지 살아남아라", 245, _load_font(30), mint)
+    draw.rectangle((366, 586, 914, 652), fill=(17, 52, 41))
+    _centered_text(draw, "엔터 또는 화면 클릭으로 시작", 601, _load_font(28, bold=True), (255, 220, 130))
+    title.save(ROOT / "title_screen.png")
+
+    loading = Image.open(ROOT / "loading_screen.png").convert("RGB")
+    draw = ImageDraw.Draw(loading)
+    draw.rectangle((115, 145, 1165, 304), fill=(20, 48, 56))
+    _centered_text(draw, "어둠의 숲", 160, _load_font(58, bold=True), ivory)
+    _centered_text(draw, "모험을 준비하는 중", 239, _load_font(30), mint)
+    draw.rectangle((488, 637, 792, 688), fill=(17, 52, 41))
+    _centered_text(draw, "숲을 불러오는 중", 645, _load_font(25, bold=True), ivory)
+    loading.save(ROOT / "loading_screen.png")
+
+
+def _icon_base(color):
+    image = Image.new("RGBA", (64, 64), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((3, 3, 61, 61), fill=(19, 38, 40, 240), outline=color, width=3)
+    return image, draw
+
+
+def _save_skill_icons():
+    icons = {}
+
+    image, draw = _icon_base((71, 218, 255))
+    draw.rectangle((9, 29, 55, 35), fill=(41, 177, 235, 155))
+    draw.rectangle((9, 31, 55, 33), fill=(211, 255, 255, 255))
+    draw.polygon(((7, 32), (15, 25), (15, 39)), fill=(162, 255, 255, 255))
+    icons["laser"] = image
+
+    image, draw = _icon_base((82, 196, 255))
+    draw.polygon(((32, 8), (38, 23), (53, 15), (43, 30), (57, 36), (40, 39), (46, 55), (32, 44), (19, 56), (24, 39), (8, 34), (24, 28), (18, 13)), fill=(80, 196, 255))
+    draw.polygon(((32, 17), (36, 29), (46, 25), (39, 34), (47, 39), (35, 38), (32, 48), (28, 38), (17, 38), (26, 32), (23, 23), (31, 29)), fill=(205, 248, 255))
+    icons["ice"] = image
+
+    image, draw = _icon_base((255, 208, 103))
+    for radius in (12, 21, 29):
+        draw.ellipse((32 - radius, 32 - radius, 32 + radius, 32 + radius), outline=(255, 218, 118, 245), width=3)
+    draw.ellipse((27, 27, 37, 37), fill=(255, 246, 198))
+    icons["shockwave"] = image
+
+    image, draw = _icon_base((255, 124, 120))
+    draw.polygon(((32, 52), (11, 33), (10, 23), (16, 15), (25, 16), (32, 24), (39, 16), (49, 15), (55, 23), (53, 33)), fill=(244, 91, 103))
+    draw.polygon(((20, 22), (26, 22), (32, 29), (38, 22), (45, 22), (47, 29), (32, 43), (18, 29)), fill=(255, 184, 171))
+    icons["max_health"] = image
+
+    image, draw = _icon_base((255, 168, 91))
+    bomb = Image.open(ROOT / "bomb.png").convert("RGBA").resize((42, 42), Image.Resampling.NEAREST)
+    image.alpha_composite(bomb, (11, 11))
+    icons["bomb"] = image
+
+    image, draw = _icon_base((192, 222, 223))
+    shuriken = Image.open(ROOT / "shuriken.png").convert("RGBA").resize((45, 45), Image.Resampling.NEAREST)
+    image.alpha_composite(shuriken, (9, 9))
+    icons["shuriken"] = image
+
+    image, draw = _icon_base((241, 97, 112))
+    draw.arc((15, 12, 49, 52), 0, 180, fill=(247, 93, 112), width=9)
+    draw.line((15, 30, 15, 43), fill=(245, 92, 111), width=9)
+    draw.line((49, 30, 49, 43), fill=(73, 178, 241), width=9)
+    draw.rectangle((9, 39, 21, 47), fill=(255, 220, 137))
+    draw.rectangle((43, 39, 55, 47), fill=(255, 220, 137))
+    icons["magnet"] = image
+
+    image, draw = _icon_base((255, 213, 106))
+    draw.polygon(((32, 9), (37, 25), (54, 18), (42, 32), (55, 45), (37, 39), (31, 56), (26, 39), (9, 46), (22, 32), (10, 19), (27, 25)), fill=(255, 208, 91))
+    draw.ellipse((27, 27, 37, 37), fill=(255, 245, 199))
+    icons["attack_power"] = image
+
+    image, draw = _icon_base((195, 207, 191))
+    axe = Image.open(ROOT / "axe_projectile.png").convert("RGBA").resize((45, 45), Image.Resampling.NEAREST)
+    image.alpha_composite(axe, (9, 9))
+    icons["axe_upgrade"] = image
+
+    for ability_id, icon in icons.items():
+        icon.save(ROOT / f"skill_{ability_id}.png")
+
+
+def main():
+    _make_font_atlas()
+    _make_korean_screens()
+    _save_skill_icons()
+    print("Korean font atlas, screens, and nine skill icons created")
+
+
+if __name__ == "__main__":
+    main()

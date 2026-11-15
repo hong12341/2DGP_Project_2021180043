@@ -1,69 +1,51 @@
-from pico2d import draw_rectangle
+from pico2d import draw_rectangle, load_image
+
+from game_config import asset_path
+from korean_font import CELL_HEIGHT, CELL_WIDTH, COLUMNS, GLYPH_CHARS, PALETTE_COLORS, ROWS
 
 
-_FONT = {
-    "0": ("111", "101", "101", "101", "111"),
-    "1": ("010", "110", "010", "010", "111"),
-    "2": ("110", "001", "010", "100", "111"),
-    "3": ("110", "001", "010", "001", "110"),
-    "4": ("101", "101", "111", "001", "001"),
-    "5": ("111", "100", "110", "001", "110"),
-    "6": ("011", "100", "110", "101", "010"),
-    "7": ("111", "001", "010", "010", "010"),
-    "8": ("010", "101", "010", "101", "010"),
-    "9": ("010", "101", "011", "001", "110"),
-    "A": ("010", "101", "111", "101", "101"),
-    "B": ("110", "101", "110", "101", "110"),
-    "D": ("110", "101", "101", "101", "110"),
-    "E": ("111", "100", "110", "100", "111"),
-    "F": ("111", "100", "110", "100", "100"),
-    "C": ("011", "100", "100", "100", "011"),
-    "G": ("011", "100", "101", "101", "011"),
-    "H": ("101", "101", "111", "101", "101"),
-    "I": ("111", "010", "010", "010", "111"),
-    "J": ("001", "001", "001", "101", "010"),
-    "K": ("101", "101", "110", "101", "101"),
-    "L": ("100", "100", "100", "100", "111"),
-    "M": ("101", "111", "111", "101", "101"),
-    "N": ("101", "111", "111", "111", "101"),
-    "O": ("111", "101", "101", "101", "111"),
-    "P": ("110", "101", "110", "100", "100"),
-    "Q": ("010", "101", "101", "011", "001"),
-    "R": ("110", "101", "110", "101", "101"),
-    "S": ("011", "100", "010", "001", "110"),
-    "T": ("111", "010", "010", "010", "010"),
-    "U": ("101", "101", "101", "101", "111"),
-    "V": ("101", "101", "101", "101", "010"),
-    "W": ("101", "101", "111", "111", "101"),
-    "Y": ("101", "101", "010", "010", "010"),
-    "X": ("101", "101", "010", "101", "101"),
-    "Z": ("111", "001", "010", "100", "111"),
-    "+": ("010", "010", "111", "010", "010"),
-    " ": ("000", "000", "000", "000", "000"),
-}
+_font_image = None
+_glyph_indexes = {character: index for index, character in enumerate(GLYPH_CHARS)}
 
 
-def draw_text(text, x, y, color=(238, 239, 213), scale=3, spacing=2):
-    red, green, blue = color
-    for character in text.upper():
-        glyph = _FONT.get(character, _FONT[" "])
-        for row, bits in enumerate(glyph):
-            for column, bit in enumerate(bits):
-                if bit == "1":
-                    left = x + column * scale
-                    bottom = y + (4 - row) * scale
-                    draw_rectangle(
-                        left,
-                        bottom,
-                        left + scale - 1,
-                        bottom + scale - 1,
-                        red,
-                        green,
-                        blue,
-                        filled=True,
-                    )
-        x += 3 * scale + spacing
+def draw_text(text, x, y, color=(246, 245, 226), scale=1, spacing=1):
+    global _font_image
+    if _font_image is None:
+        _font_image = load_image(asset_path("korean_font.png"))
+
+    palette_index = min(
+        range(len(PALETTE_COLORS)),
+        key=lambda index: sum(
+            (color[channel] - PALETTE_COLORS[index][channel]) ** 2
+            for channel in range(3)
+        ),
+    )
+    glyph_width = 22 * scale
+    glyph_height = 28 * scale
+    for character in str(text):
+        glyph_index = _glyph_indexes.get(character)
+        if glyph_index is not None:
+            column = glyph_index % COLUMNS
+            row = glyph_index // COLUMNS
+            source_x = column * CELL_WIDTH
+            source_y = (len(PALETTE_COLORS) * ROWS - palette_index * ROWS - row - 1) * CELL_HEIGHT
+            _font_image.clip_draw(
+                source_x,
+                source_y,
+                CELL_WIDTH,
+                CELL_HEIGHT,
+                x + glyph_width / 2,
+                y + glyph_height / 2,
+                glyph_width,
+                glyph_height,
+            )
+        x += glyph_width + spacing
     return x
+
+
+def draw_text_center(text, center_x, y, color=(246, 245, 226), scale=1, spacing=1):
+    text_width = len(str(text)) * (22 * scale + spacing) - spacing
+    return draw_text(text, center_x - text_width / 2, y, color, scale, spacing)
 
 
 def draw_bar(x, y, width, height, ratio, color, background=(30, 45, 37)):
