@@ -16,15 +16,31 @@ class Slime:
         self.animation_time = 0.0
         self.facing_left = False
 
-    def update(self, delta_time, target_x, target_y, speed_multiplier=1.0):
+    def update(
+        self,
+        delta_time,
+        target_x,
+        target_y,
+        speed_multiplier=1.0,
+        separation_x=0.0,
+        separation_y=0.0,
+    ):
         self.animation_time += delta_time
         dx = target_x - self.x
         dy = target_y - self.y
         distance = (dx * dx + dy * dy) ** 0.5
         if distance > 1:
-            self.x += dx / distance * self.speed * speed_multiplier * delta_time
-            self.y += dy / distance * self.speed * speed_multiplier * delta_time
-            self.facing_left = dx < 0
+            move_x = dx / distance + separation_x * 1.6
+            move_y = dy / distance + separation_y * 1.6
+        else:
+            move_x = separation_x * 1.6
+            move_y = separation_y * 1.6
+
+        move_length = (move_x * move_x + move_y * move_y) ** 0.5
+        if move_length > 0.001:
+            self.x += move_x / move_length * self.speed * speed_multiplier * delta_time
+            self.y += move_y / move_length * self.speed * speed_multiplier * delta_time
+            self.facing_left = move_x < 0
 
     def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4

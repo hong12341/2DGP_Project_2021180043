@@ -19,6 +19,10 @@ from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 MAX_SLIMES = 36
 SPAWN_INTERVAL = 0.575
+SPAWN_START_INTERVAL = SPAWN_INTERVAL * 2
+SPAWN_RAMP_SECONDS = 60.0
+SLIME_SEPARATION_RADIUS = 72.0
+SLIME_MIN_DISTANCE = 64.0
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
@@ -84,11 +88,6 @@ def enter():
         Slime("slime_red.png", 1910, 1800, speed=80, health=4),
         Slime("slime_green.png", 1450, 1370, speed=62),
         Slime("slime_green.png", 1810, 1940, speed=68),
-        Slime("slime_green.png", 1350, 1550, speed=64),
-        Slime("slime_green.png", 1700, 1320, speed=70),
-        Slime("slime_green.png", 1960, 1650, speed=66),
-        Slime("slime_red.png", 1500, 1940, speed=78, health=4),
-        Slime("slime_green.png", 1740, 1780, speed=72),
     ]
     _projectiles = []
     _laser_beams = []
@@ -160,15 +159,23 @@ def update(delta_time):
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     speed_multiplier = 1.35 if is_night else 1.0
     ice_level = _player.ability_levels["ice"]
-    ice_radius = 80 + ice_level * 32
+    ice_radius = int(round((80 + ice_level * 32) * 1.5))
     ice_slow = max(0.35, 1.0 - ice_level * 0.13)
     ice_pulse_active = ice_level > 0 and _ice_burst_timer < ICE_BURST_DURATION
-    for slime in _slimes:
+    for slime_index, slime in enumerate(_slimes):
         dx = _player.x - slime.x
         dy = _player.y - slime.y
         slowed = ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius
         slime_speed = speed_multiplier * (ice_slow if slowed else 1.0)
-        slime.update(delta_time, _player.x, _player.y, slime_speed)
+        separation_x, separation_y = _slime_separation(slime_index, slime)
+        slime.update(
+            delta_time,
+            _player.x,
+            _player.y,
+            slime_speed,
+            separation_x,
+            separation_y,
+        )
         distance = ((_player.x - slime.x) ** 2 + (_player.y - slime.y) ** 2) ** 0.5
         if distance < 43 and _damage_timer <= 0:
             _player.health = max(0, _player.health - 10)
@@ -176,14 +183,19 @@ def update(delta_time):
             if _player.health == 0:
                 _game_over = True
 
+    _resolve_slime_overlaps()
+
     _update_projectiles(delta_time)
     _update_ability_effects(delta_time)
     _update_experience_orbs(delta_time)
     if _level_up_pending or _game_over:
         return
 
-    if _spawn_timer >= SPAWN_INTERVAL and len(_slimes) < MAX_SLIMES:
-        _spawn_timer = 0.0
+    spawn_interval = _current_spawn_interval()
+    if len(_slimes) >= MAX_SLIMES:
+        _spawn_timer = min(_spawn_timer, spawn_interval)
+    elif _spawn_timer >= spawn_interval:
+        _spawn_timer -= spawn_interval
         _spawn_slime(is_night)
 
     laser_level = _player.ability_levels["laser"]
@@ -197,14 +209,15 @@ def update(delta_time):
     attack_interval = _player.attack_interval * attack_speed_multiplier
     if _attack_timer >= attack_interval and targets:
         _attack_timer = 0.0
-        target = min(
+        target_count = laser_level if laser_level else 1 + _player.ability_levels["axe_upgrade"]
+        volley_targets = sorted(
             targets,
             key=lambda slime: (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2,
-        )
+        )[:target_count]
         if laser_level:
-            _fire_laser(target, laser_level)
+            _fire_laser(volley_targets, laser_level)
         else:
-            _fire_axes(target, 1 + _player.ability_levels["axe_upgrade"])
+            _fire_axes(volley_targets)
 
 
 def _update_projectiles(delta_time):
@@ -239,6 +252,72 @@ def _update_projectiles(delta_time):
     _projectiles[:] = surviving_projectiles
 
 
+def _current_spawn_interval():
+    progress = min(1.0, _elapsed / SPAWN_RAMP_SECONDS)
+    return SPAWN_START_INTERVAL - (SPAWN_START_INTERVAL - SPAWN_INTERVAL) * progress
+
+
+def _slime_separation(slime_index, slime):
+    separation_x = 0.0
+    separation_y = 0.0
+    slime_count = len(_slimes)
+    radius_squared = SLIME_SEPARATION_RADIUS ** 2
+
+    for other_index, other in enumerate(_slimes):
+        if other is slime:
+            continue
+
+        dx = slime.x - other.x
+        dy = slime.y - other.y
+        distance_squared = dx * dx + dy * dy
+        if distance_squared >= radius_squared:
+            continue
+
+        if distance_squared <= 1:
+            first_index = min(slime_index, other_index)
+            second_index = max(slime_index, other_index)
+            angle = (first_index * max(1, slime_count) + second_index + 1) * 2.399963
+            direction = 1 if slime_index == first_index else -1
+            separation_x += math.cos(angle) * direction
+            separation_y += math.sin(angle) * direction
+            continue
+
+        distance = math.sqrt(distance_squared)
+        strength = (SLIME_SEPARATION_RADIUS - distance) / SLIME_SEPARATION_RADIUS
+        separation_x += dx / distance * strength
+        separation_y += dy / distance * strength
+
+    return separation_x, separation_y
+
+
+def _resolve_slime_overlaps():
+    for _ in range(3):
+        for first_index, first in enumerate(_slimes):
+            for second_index in range(first_index + 1, len(_slimes)):
+                second = _slimes[second_index]
+                dx = second.x - first.x
+                dy = second.y - first.y
+                distance_squared = dx * dx + dy * dy
+                if distance_squared >= SLIME_MIN_DISTANCE ** 2:
+                    continue
+
+                if distance_squared <= 1:
+                    angle = (first_index * len(_slimes) + second_index + 1) * 2.399963
+                    direction_x = math.cos(angle)
+                    direction_y = math.sin(angle)
+                    distance = 0.0
+                else:
+                    distance = math.sqrt(distance_squared)
+                    direction_x = dx / distance
+                    direction_y = dy / distance
+
+                correction = (SLIME_MIN_DISTANCE - distance) / 2
+                first.x -= direction_x * correction
+                first.y -= direction_y * correction
+                second.x += direction_x * correction
+                second.y += direction_y * correction
+
+
 def _damage_slime(slime, damage):
     if slime not in _slimes:
         return
@@ -253,19 +332,15 @@ def _scaled_damage(base_damage):
     return base_damage * (1 + power_level * 0.2)
 
 
-def _fire_laser(target, level):
-    dx = target.x - _player.x
-    dy = target.y - _player.y
-    distance = math.hypot(dx, dy) or 1
-    base_angle = math.atan2(dy, dx)
+def _fire_laser(targets, level):
     beam_length = 560 + level * 90
-    beam_spread = 0.075
     damaged_slimes = set()
-    for index in range(level):
-        angle_offset = (index - (level - 1) / 2) * beam_spread
-        angle = base_angle + angle_offset
-        direction_x = math.cos(angle)
-        direction_y = math.sin(angle)
+    for target in targets[:level]:
+        dx = target.x - _player.x
+        dy = target.y - _player.y
+        distance = math.hypot(dx, dy) or 1
+        direction_x = dx / distance
+        direction_y = dy / distance
         _laser_beams.append(
             LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length)
         )
@@ -281,22 +356,14 @@ def _fire_laser(target, level):
                 damaged_slimes.add(slime)
 
 
-def _fire_axes(target, count):
-    dx = target.x - _player.x
-    dy = target.y - _player.y
-    base_angle = math.atan2(dy, dx)
-    spread = 0.16
-    for index in range(count):
-        angle_offset = (index - (count - 1) / 2) * spread
-        angle = base_angle + angle_offset
-        target_x = _player.x + math.cos(angle) * _player.axe_range
-        target_y = _player.y + math.sin(angle) * _player.axe_range
+def _fire_axes(targets):
+    for target in targets:
         _projectiles.append(
             AxeProjectile(
                 _player.x,
                 _player.y,
-                target_x,
-                target_y,
+                target.x,
+                target.y,
                 damage=_player.axe_damage,
                 speed=_player.axe_speed,
                 max_distance=_player.axe_range,
@@ -348,7 +415,7 @@ def _fire_bombs(level):
 
 
 def _trigger_shockwave(level):
-    radius = 80 + level * 30
+    radius = int(round((80 + level * 30) * 1.5))
     damage = _scaled_damage(1.0 + level * 0.8)
     for slime in list(_slimes):
         dx = slime.x - _player.x
@@ -675,7 +742,7 @@ def _draw_skill_effects():
         screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
         center_x = int(round(screen_x))
         center_y = int(round(screen_y))
-        ice_radius = 80 + ice_level * 32
+        ice_radius = int(round((80 + ice_level * 32) * 1.5))
         progress = burst_age / burst_duration
         burst_radius = max(8, int(round(ice_radius * progress)))
         shard_count = 12 + ice_level * 2
