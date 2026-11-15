@@ -21,6 +21,7 @@ SPAWN_INTERVAL = 1.8
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
+ICE_BURST_DURATION = 0.38
 
 _player = None
 _camera = None
@@ -39,6 +40,7 @@ _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
+_ice_burst_timer = 0.0
 _shuriken_cooldowns = {}
 _shuriken_image = None
 _skill_icons = {}
@@ -63,7 +65,7 @@ def enter():
     global _skill_rings, _pressed_keys
     global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over
-    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer
+    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details
 
@@ -90,6 +92,7 @@ def enter():
     _upgrade_choices = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
+    _ice_burst_timer = 0.0
     _shuriken_cooldowns = {}
     _shuriken_image = None
     _floor_details = [
@@ -349,12 +352,21 @@ def _update_shuriken(delta_time, level):
 
 
 def _update_ability_effects(delta_time):
-    global _bomb_timer, _shockwave_timer
+    global _bomb_timer, _shockwave_timer, _ice_burst_timer
 
     _laser_beams[:] = [beam for beam in _laser_beams if beam.update(delta_time)]
     for ring in _skill_rings:
         ring["remaining"] -= delta_time
     _skill_rings[:] = [ring for ring in _skill_rings if ring["remaining"] > 0]
+
+    ice_level = _player.ability_levels["ice"]
+    if ice_level:
+        _ice_burst_timer += delta_time
+        ice_interval = max(0.75, 1.5 - (ice_level - 1) * 0.12)
+        if _ice_burst_timer >= ice_interval:
+            _ice_burst_timer %= ice_interval
+    else:
+        _ice_burst_timer = 0.0
 
     bomb_level = _player.ability_levels["bomb"]
     if bomb_level:
@@ -416,12 +428,15 @@ def _roll_upgrade_choices():
 
 
 def _select_upgrade(index):
-    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _attack_timer
+    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer
+    global _attack_timer, _ice_burst_timer
 
     if not _level_up_pending or not 0 <= index < len(_upgrade_choices):
         return
 
     ability_id = _upgrade_choices[index]
+    if ability_id == "ice" and _player.ability_levels["ice"] == 0:
+        _ice_burst_timer = max(0.75, 1.5 - ICE_BURST_DURATION)
     if ability_id == "laser" and _player.ability_levels["laser"] == 0:
         _player.ability_levels["axe_upgrade"] = 0
         _player.axe_damage = 2
@@ -602,36 +617,46 @@ def _draw_skill_effects():
     global _shuriken_image
 
     ice_level = _player.ability_levels["ice"]
-    if ice_level:
+    ice_interval = max(0.75, 1.5 - (ice_level - 1) * 0.12) if ice_level else 1.5
+    burst_age = _ice_burst_timer
+    burst_duration = ICE_BURST_DURATION
+    if ice_level and burst_age < burst_duration:
         screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
         center_x = int(round(screen_x))
         center_y = int(round(screen_y))
         ice_radius = 80 + ice_level * 32
-        draw_circle(center_x, center_y, ice_radius, 44, 142, 226, 32, True)
-        draw_circle(
-            center_x,
-            center_y,
-            ice_radius,
-            80,
-            190,
-            255,
-            185,
-        )
-        draw_circle(center_x, center_y, max(2, ice_radius - 7), 151, 226, 255, 90)
-        for index in range(8):
-            angle = _elapsed * 0.8 + math.tau * index / 8
-            frost_x = center_x + math.cos(angle) * ice_radius * 0.72
-            frost_y = center_y + math.sin(angle) * ice_radius * 0.72
+        progress = burst_age / burst_duration
+        burst_radius = max(8, int(round(ice_radius * progress)))
+        shard_count = 12 + ice_level * 2
+        for index in range(shard_count):
+            angle = math.tau * index / shard_count + _elapsed * 0.45
+            spread = ((index * 7) % 5 - 2) * 5
+            shard_radius = max(4, burst_radius + spread)
+            frost_x = center_x + math.cos(angle) * shard_radius
+            frost_y = center_y + math.sin(angle) * shard_radius
             draw_circle(
                 int(round(frost_x)),
                 int(round(frost_y)),
-                3,
-                190,
-                243,
+                max(2, int(round(5 * (1 - progress)))),
+                113,
+                211,
                 255,
-                220,
+                210,
                 True,
             )
+            if index % 3 == 0:
+                inner_x = center_x + math.cos(angle) * shard_radius * 0.72
+                inner_y = center_y + math.sin(angle) * shard_radius * 0.72
+                draw_circle(
+                    int(round(inner_x)),
+                    int(round(inner_y)),
+                    2,
+                    213,
+                    247,
+                    255,
+                    230,
+                    True,
+                )
 
     shuriken_level = _player.ability_levels["shuriken"]
     if shuriken_level:
