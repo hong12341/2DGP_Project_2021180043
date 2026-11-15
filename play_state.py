@@ -23,6 +23,7 @@ NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
 ICE_BURST_DURATION = 0.38
+ICE_BURST_GAP = 0.25
 
 _player = None
 _camera = None
@@ -161,10 +162,11 @@ def update(delta_time):
     ice_level = _player.ability_levels["ice"]
     ice_radius = 80 + ice_level * 32
     ice_slow = max(0.35, 1.0 - ice_level * 0.13)
+    ice_pulse_active = ice_level > 0 and _ice_burst_timer < ICE_BURST_DURATION
     for slime in _slimes:
         dx = _player.x - slime.x
         dy = _player.y - slime.y
-        slowed = ice_level > 0 and dx * dx + dy * dy <= ice_radius * ice_radius
+        slowed = ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius
         slime_speed = speed_multiplier * (ice_slow if slowed else 1.0)
         slime.update(delta_time, _player.x, _player.y, slime_speed)
         distance = ((_player.x - slime.x) ** 2 + (_player.y - slime.y) ** 2) ** 0.5
@@ -399,7 +401,10 @@ def _update_ability_effects(delta_time):
     ice_level = _player.ability_levels["ice"]
     if ice_level:
         _ice_burst_timer += delta_time
-        ice_interval = _skill_cooldown(max(0.75, 1.5 - (ice_level - 1) * 0.12))
+        ice_interval = max(
+            ICE_BURST_DURATION + ICE_BURST_GAP,
+            _skill_cooldown(max(0.75, 1.5 - (ice_level - 1) * 0.12)),
+        )
         if _ice_burst_timer >= ice_interval:
             _ice_burst_timer %= ice_interval
     else:
@@ -486,7 +491,7 @@ def _select_upgrade(index):
 
     ability_id = _upgrade_choices[index]
     if ability_id == "ice" and _player.ability_levels["ice"] == 0:
-        _ice_burst_timer = max(0.75, 1.5 - ICE_BURST_DURATION)
+        _ice_burst_timer = ICE_BURST_DURATION
     if ability_id == "laser" and _player.ability_levels["laser"] == 0:
         _player.ability_levels["axe_upgrade"] = 0
         _player.axe_damage = 2
@@ -664,7 +669,6 @@ def _draw_skill_effects():
     global _shuriken_image
 
     ice_level = _player.ability_levels["ice"]
-    ice_interval = max(0.75, 1.5 - (ice_level - 1) * 0.12) if ice_level else 1.5
     burst_age = _ice_burst_timer
     burst_duration = ICE_BURST_DURATION
     if ice_level and burst_age < burst_duration:
