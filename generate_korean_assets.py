@@ -57,7 +57,7 @@ def _make_korean_screens():
     title = Image.open(ROOT / "title_screen.png").convert("RGB")
     draw = ImageDraw.Draw(title)
     draw.rectangle((70, 132, 1210, 302), fill=(20, 48, 56))
-    _centered_text(draw, "슬라임 생존자", 151, _load_font(76, bold=True), ivory)
+    _centered_text(draw, "서바이벌 게임", 151, _load_font(76, bold=True), ivory)
     _centered_text(draw, "어둠의 숲에서 끝까지 살아남아라", 245, _load_font(30), mint)
     draw.rectangle((366, 586, 914, 652), fill=(17, 52, 41))
     _centered_text(draw, "엔터 또는 화면 클릭으로 시작", 601, _load_font(28, bold=True), (255, 220, 130))
