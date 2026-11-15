@@ -16,8 +16,8 @@ from slime import Slime
 from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 
-MAX_SLIMES = 12
-SPAWN_INTERVAL = 1.8
+MAX_SLIMES = 18
+SPAWN_INTERVAL = 1.15
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
@@ -77,6 +77,8 @@ def enter():
         Slime("slime_green.png", 1350, 1750, speed=58),
         Slime("slime_green.png", 1880, 1510, speed=66),
         Slime("slime_red.png", 1910, 1800, speed=80, health=4),
+        Slime("slime_green.png", 1450, 1370, speed=62),
+        Slime("slime_green.png", 1810, 1940, speed=68),
     ]
     _projectiles = []
     _laser_beams = []
@@ -295,10 +297,12 @@ def _fire_bombs(level):
 
     targets = random.sample(visible_slimes, min(level, len(visible_slimes)))
     for target in targets:
+        drop_x = target.x + random.randint(-72, 72)
+        drop_y = min(WORLD_HEIGHT - 1, target.y + random.randint(190, 300))
         _projectiles.append(
             BombProjectile(
-                _player.x,
-                _player.y,
+                drop_x,
+                drop_y,
                 target.x,
                 target.y,
                 damage=2.0 + level * 1.25,
@@ -394,11 +398,17 @@ def _update_experience_orbs(delta_time):
 
     remaining_orbs = []
     magnet_level = _player.ability_levels["magnet"]
-    pickup_radius = ExperienceOrb.PICKUP_RADIUS + magnet_level * 65
+    magnet_radius = 120 + magnet_level * 100 if magnet_level else 0
+    pull_speed = 220 + magnet_level * 120
     for orb in _experience_orbs:
-        orb.update(delta_time)
         distance_squared = (_player.x - orb.x) ** 2 + (_player.y - orb.y) ** 2
-        if distance_squared > pickup_radius ** 2:
+        if magnet_level and distance_squared <= magnet_radius ** 2:
+            orb.update(delta_time, _player.x, _player.y, pull_speed)
+        else:
+            orb.update(delta_time)
+
+        distance_squared = (_player.x - orb.x) ** 2 + (_player.y - orb.y) ** 2
+        if distance_squared > ExperienceOrb.PICKUP_RADIUS ** 2:
             remaining_orbs.append(orb)
             continue
 
@@ -474,15 +484,15 @@ def _spawn_slime(is_night):
     edge = random.randrange(4)
     if edge == 0:
         x = random.randint(int(view_left), int(view_right))
-        y = min(WORLD_HEIGHT - 1, int(view_top + 35))
+        y = min(WORLD_HEIGHT - 1, int(view_top + 12))
     elif edge == 1:
         x = random.randint(int(view_left), int(view_right))
-        y = max(1, int(view_bottom - 35))
+        y = max(1, int(view_bottom - 12))
     elif edge == 2:
-        x = min(WORLD_WIDTH - 1, int(view_right + 35))
+        x = min(WORLD_WIDTH - 1, int(view_right + 12))
         y = random.randint(int(view_bottom), int(view_top))
     else:
-        x = max(1, int(view_left - 35))
+        x = max(1, int(view_left - 12))
         y = random.randint(int(view_bottom), int(view_top))
 
     red = is_night and random.random() < 0.35
@@ -537,10 +547,10 @@ def _draw_hud(is_night):
     pixel_ui.draw_text(str(_player.level), 80, SCREEN_HEIGHT - 76, (255, 227, 120), scale=0.9)
     needed_experience = _player.level * 5
     pixel_ui.draw_bar(
-        96,
-        SCREEN_HEIGHT - 74,
-        200,
-        12,
+        122,
+        SCREEN_HEIGHT - 100,
+        174,
+        9,
         _player.experience / needed_experience,
         (146, 205, 103),
     )

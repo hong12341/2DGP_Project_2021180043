@@ -10,8 +10,22 @@ class ExperienceOrb:
         self.value = value
         self.animation_time = 0.0
 
-    def update(self, delta_time):
+    def update(self, delta_time, target_x=None, target_y=None, pull_speed=0.0):
         self.animation_time += delta_time
+        if target_x is None or target_y is None or pull_speed <= 0:
+            return
+
+        dx = target_x - self.x
+        dy = target_y - self.y
+        distance = (dx * dx + dy * dy) ** 0.5
+        if distance <= 1:
+            self.x = target_x
+            self.y = target_y
+            return
+
+        travel = min(distance, pull_speed * delta_time)
+        self.x += dx / distance * travel
+        self.y += dy / distance * travel
 
     def draw(self, camera):
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)

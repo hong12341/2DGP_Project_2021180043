@@ -1,6 +1,6 @@
 import math
 
-from pico2d import load_image
+from pico2d import draw_circle, load_image
 
 from game_config import asset_path
 
@@ -77,8 +77,9 @@ class LaserBeam:
 
 
 class BombProjectile:
-    SPEED = 360
-    IMAGE_SIZE = 30
+    SPEED = 520
+    IMAGE_SIZE = 38
+    HORIZONTAL_SEEK_SPEED = 150
     _image = None
 
     def __init__(self, x, y, target_x, target_y, damage, blast_radius, target=None):
@@ -87,11 +88,8 @@ class BombProjectile:
         self.image = self.__class__._image
         self.x = x
         self.y = y
-        dx = target_x - x
-        dy = target_y - y
-        distance = math.hypot(dx, dy) or 1
-        self.direction_x = dx / distance
-        self.direction_y = dy / distance
+        self.direction_x = 0.0
+        self.direction_y = -1.0
         self.target_x = target_x
         self.target_y = target_y
         self.target = target
@@ -112,24 +110,34 @@ class BombProjectile:
                 self.target_x = self.target.x
                 self.target_y = self.target.y
 
-        dx = self.target_x - self.x
-        dy = self.target_y - self.y
-        distance = math.hypot(dx, dy)
-        if distance <= self.SPEED * delta_time or distance <= 1:
-            self.x = self.target_x
+        horizontal_delta = self.target_x - self.x
+        horizontal_step = self.HORIZONTAL_SEEK_SPEED * delta_time
+        self.x += max(-horizontal_step, min(horizontal_step, horizontal_delta))
+
+        if self.y - self.target_y <= self.SPEED * delta_time:
             self.y = self.target_y
             self.exploded = True
             return False
 
-        self.direction_x = dx / distance
-        self.direction_y = dy / distance
-        travel = self.SPEED * delta_time
-        self.x += self.direction_x * travel
-        self.y += self.direction_y * travel
+        self.y -= self.SPEED * delta_time
+        self.direction_x = horizontal_delta / max(1.0, abs(horizontal_delta))
         self.rotation += delta_time * 5
         return True
 
     def draw(self, camera):
+        if not self.exploded:
+            shadow_x, shadow_y = camera.world_to_screen(self.target_x, self.target_y)
+            shadow_size = max(5, min(18, int(18 - max(0, self.y - self.target_y) / 24)))
+            draw_circle(
+                int(round(shadow_x)),
+                int(round(shadow_y)),
+                shadow_size,
+                24,
+                30,
+                26,
+                100,
+                True,
+            )
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         self.image.rotate_draw(self.rotation, screen_x, screen_y, self.IMAGE_SIZE, self.IMAGE_SIZE)
 
