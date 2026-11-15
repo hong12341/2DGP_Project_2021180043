@@ -133,6 +133,25 @@ def _save_skill_icons():
     image.alpha_composite(axe, (9, 9))
     icons["axe_upgrade"] = image
 
+    image, draw = _icon_base((109, 232, 183))
+    draw.polygon(((32, 8), (41, 22), (54, 25), (44, 34), (46, 49), (32, 42), (18, 49), (20, 34), (10, 25), (23, 22)), fill=(61, 190, 143))
+    draw.polygon(((32, 15), (36, 27), (46, 29), (38, 35), (40, 43), (32, 38), (24, 43), (26, 35), (19, 29), (28, 27)), fill=(167, 255, 214))
+    draw.ellipse((29, 29, 35, 35), fill=(240, 255, 225))
+    icons["experience_gain"] = image
+
+    image, draw = _icon_base((112, 203, 255))
+    draw.ellipse((13, 13, 51, 51), outline=(139, 221, 255), width=5)
+    draw.line((32, 20, 32, 33), fill=(235, 250, 255), width=4)
+    draw.line((32, 32, 42, 37), fill=(235, 250, 255), width=4)
+    draw.polygon(((13, 12), (25, 13), (18, 22)), fill=(255, 218, 122))
+    icons["cooldown_reduction"] = image
+
+    image, draw = _icon_base((255, 213, 106))
+    draw.polygon(((7, 17), (25, 21), (33, 31), (24, 29), (13, 36)), fill=(255, 232, 158))
+    draw.polygon(((8, 29), (24, 31), (33, 38), (21, 37), (11, 45)), fill=(255, 185, 89))
+    draw.polygon(((39, 23), (56, 13), (48, 29), (56, 40), (40, 34)), fill=(255, 220, 121))
+    icons["attack_speed"] = image
+
     for ability_id, icon in icons.items():
         icon.save(ROOT / f"skill_{ability_id}.png")
 
@@ -141,7 +160,7 @@ def main():
     _make_font_atlas()
     _make_korean_screens()
     _save_skill_icons()
-    print("Korean font atlas, screens, and nine skill icons created")
+    print("Korean font atlas, screens, and twelve skill icons created")
 
 
 if __name__ == "__main__":

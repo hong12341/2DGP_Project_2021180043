@@ -20,6 +20,9 @@ class Player:
         "magnet",
         "attack_power",
         "axe_upgrade",
+        "experience_gain",
+        "cooldown_reduction",
+        "attack_speed",
     )
 
     def __init__(self):

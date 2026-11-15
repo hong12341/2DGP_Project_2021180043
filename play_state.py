@@ -17,8 +17,8 @@ from slime import Slime
 from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 
-MAX_SLIMES = 18
-SPAWN_INTERVAL = 1.15
+MAX_SLIMES = 36
+SPAWN_INTERVAL = 0.575
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
@@ -57,6 +57,9 @@ _UPGRADE_INFO = {
     "magnet": ("자석", "경험치 획득 범위 증가"),
     "attack_power": ("공격력", "모든 공격 피해 증가"),
     "axe_upgrade": ("도끼 강화", "도끼 속도와 사거리 증가"),
+    "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
+    "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
+    "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
 }
 _UPGRADE_IDS = tuple(_UPGRADE_INFO)
 
@@ -80,6 +83,11 @@ def enter():
         Slime("slime_red.png", 1910, 1800, speed=80, health=4),
         Slime("slime_green.png", 1450, 1370, speed=62),
         Slime("slime_green.png", 1810, 1940, speed=68),
+        Slime("slime_green.png", 1350, 1550, speed=64),
+        Slime("slime_green.png", 1700, 1320, speed=70),
+        Slime("slime_green.png", 1960, 1650, speed=66),
+        Slime("slime_red.png", 1500, 1940, speed=78, health=4),
+        Slime("slime_green.png", 1740, 1780, speed=72),
     ]
     _projectiles = []
     _laser_beams = []
@@ -182,7 +190,14 @@ def update(delta_time):
         slime for slime in _slimes
         if (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2 <= attack_range ** 2
     ]
-    attack_interval = max(0.35, 1.05 - (laser_level - 1) * 0.13) if laser_level else _player.attack_interval
+    attack_speed_level = _player.ability_levels["attack_speed"]
+    attack_speed_multiplier = max(0.5, 1.0 - attack_speed_level * 0.1)
+    base_attack_interval = (
+        max(0.35, 1.05 - (laser_level - 1) * 0.13)
+        if laser_level
+        else _player.attack_interval
+    )
+    attack_interval = base_attack_interval * attack_speed_multiplier
     if _attack_timer >= attack_interval and targets:
         _attack_timer = 0.0
         target = min(
@@ -367,7 +382,7 @@ def _update_ability_effects(delta_time):
     ice_level = _player.ability_levels["ice"]
     if ice_level:
         _ice_burst_timer += delta_time
-        ice_interval = max(0.75, 1.5 - (ice_level - 1) * 0.12)
+        ice_interval = _skill_cooldown(max(0.75, 1.5 - (ice_level - 1) * 0.12))
         if _ice_burst_timer >= ice_interval:
             _ice_burst_timer %= ice_interval
     else:
@@ -376,7 +391,7 @@ def _update_ability_effects(delta_time):
     bomb_level = _player.ability_levels["bomb"]
     if bomb_level:
         _bomb_timer += delta_time
-        bomb_interval = max(0.7, 5.2 * (0.82 ** (bomb_level - 1)))
+        bomb_interval = _skill_cooldown(max(0.7, 5.2 * (0.82 ** (bomb_level - 1))))
         if _bomb_timer >= bomb_interval:
             _bomb_timer = 0.0
             _fire_bombs(bomb_level)
@@ -384,7 +399,7 @@ def _update_ability_effects(delta_time):
     shockwave_level = _player.ability_levels["shockwave"]
     if shockwave_level:
         _shockwave_timer += delta_time
-        shockwave_interval = max(0.65, 3.3 - (shockwave_level - 1) * 0.55)
+        shockwave_interval = _skill_cooldown(max(0.65, 3.3 - (shockwave_level - 1) * 0.55))
         if _shockwave_timer >= shockwave_interval:
             _shockwave_timer = 0.0
             _trigger_shockwave(shockwave_level)
@@ -392,6 +407,11 @@ def _update_ability_effects(delta_time):
     shuriken_level = _player.ability_levels["shuriken"]
     if shuriken_level:
         _update_shuriken(delta_time, shuriken_level)
+
+
+def _skill_cooldown(base_interval):
+    cooldown_level = _player.ability_levels["cooldown_reduction"]
+    return base_interval * max(0.5, 1.0 - cooldown_level * 0.1)
 
 
 def _update_experience_orbs(delta_time):
@@ -413,7 +433,9 @@ def _update_experience_orbs(delta_time):
             remaining_orbs.append(orb)
             continue
 
-        _player.experience += orb.value
+        experience_level = _player.ability_levels["experience_gain"]
+        experience_multiplier = 1.0 + experience_level * 0.2
+        _player.experience += orb.value * experience_multiplier
         while _player.experience >= _player.level * 5:
             _player.experience -= _player.level * 5
             _player.level += 1
@@ -544,14 +566,15 @@ def _draw_hud(is_night):
         _player.health / _player.max_health,
         (214, 83, 74),
     )
-    pixel_ui.draw_text("레벨", 28, SCREEN_HEIGHT - 76, (250, 220, 184), scale=0.9)
-    pixel_ui.draw_text(str(_player.level), 80, SCREEN_HEIGHT - 76, (255, 227, 120), scale=0.9)
+    level_y = SCREEN_HEIGHT - 76
+    pixel_ui.draw_text("레벨", 28, level_y, (250, 220, 184), scale=0.9)
+    pixel_ui.draw_text(str(_player.level), 78, level_y, (255, 227, 120), scale=0.9)
     needed_experience = _player.level * 5
     pixel_ui.draw_bar(
-        122,
-        SCREEN_HEIGHT - 100,
-        174,
-        9,
+        116,
+        level_y + 8,
+        150,
+        10,
         _player.experience / needed_experience,
         (146, 205, 103),
     )
