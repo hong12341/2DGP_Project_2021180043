@@ -28,6 +28,7 @@ DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
+HEALTH_REGEN_PER_SECOND = 0.005
 
 _player = None
 _camera = None
@@ -154,6 +155,7 @@ def update(delta_time):
     _attack_timer += delta_time
     _damage_timer = max(0.0, _damage_timer - delta_time)
     _player.update(delta_time, _pressed_keys)
+    _regenerate_player_health(delta_time)
     _camera.follow(_player.x, _player.y)
 
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
@@ -250,6 +252,11 @@ def _update_projectiles(delta_time):
         _damage_slime(hit_slime, _scaled_damage(projectile.damage))
 
     _projectiles[:] = surviving_projectiles
+
+
+def _regenerate_player_health(delta_time):
+    regen_amount = _player.max_health * HEALTH_REGEN_PER_SECOND * delta_time
+    _player.health = min(_player.max_health, _player.health + regen_amount)
 
 
 def _current_spawn_interval():
