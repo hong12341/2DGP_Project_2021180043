@@ -56,7 +56,7 @@ _UPGRADE_INFO = {
     "shuriken": ("수리검", "주위를 돌며 공격"),
     "magnet": ("자석", "경험치 획득 범위 증가"),
     "attack_power": ("공격력", "모든 공격 피해 증가"),
-    "axe_upgrade": ("도끼 강화", "도끼 속도와 사거리 증가"),
+    "axe_upgrade": ("도끼 강화", "도끼 투척 수 증가"),
     "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
     "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
     "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
@@ -192,12 +192,7 @@ def update(delta_time):
     ]
     attack_speed_level = _player.ability_levels["attack_speed"]
     attack_speed_multiplier = max(0.5, 1.0 - attack_speed_level * 0.1)
-    base_attack_interval = (
-        max(0.35, 1.05 - (laser_level - 1) * 0.13)
-        if laser_level
-        else _player.attack_interval
-    )
-    attack_interval = base_attack_interval * attack_speed_multiplier
+    attack_interval = _player.attack_interval * attack_speed_multiplier
     if _attack_timer >= attack_interval and targets:
         _attack_timer = 0.0
         target = min(
@@ -207,17 +202,7 @@ def update(delta_time):
         if laser_level:
             _fire_laser(target, laser_level)
         else:
-            _projectiles.append(
-                AxeProjectile(
-                    _player.x,
-                    _player.y,
-                    target.x,
-                    target.y,
-                    damage=_player.axe_damage,
-                    speed=_player.axe_speed,
-                    max_distance=_player.axe_range,
-                )
-            )
+            _fire_axes(target, 1 + _player.ability_levels["axe_upgrade"])
 
 
 def _update_projectiles(delta_time):
@@ -270,19 +255,51 @@ def _fire_laser(target, level):
     dx = target.x - _player.x
     dy = target.y - _player.y
     distance = math.hypot(dx, dy) or 1
-    direction_x = dx / distance
-    direction_y = dy / distance
+    base_angle = math.atan2(dy, dx)
     beam_length = 560 + level * 90
-    _laser_beams.append(LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length))
+    beam_spread = 0.075
+    damaged_slimes = set()
+    for index in range(level):
+        angle_offset = (index - (level - 1) / 2) * beam_spread
+        angle = base_angle + angle_offset
+        direction_x = math.cos(angle)
+        direction_y = math.sin(angle)
+        _laser_beams.append(
+            LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length)
+        )
 
-    for slime in list(_slimes):
-        enemy_x = slime.x - _player.x
-        enemy_y = slime.y - _player.y
-        along_beam = enemy_x * direction_x + enemy_y * direction_y
-        across_beam = abs(enemy_x * direction_y - enemy_y * direction_x)
-        if 0 <= along_beam <= beam_length and across_beam <= 22:
-            damage = _scaled_damage(2.0 + (level - 1) * 1.15)
-            _damage_slime(slime, damage)
+        for slime in list(_slimes):
+            enemy_x = slime.x - _player.x
+            enemy_y = slime.y - _player.y
+            along_beam = enemy_x * direction_x + enemy_y * direction_y
+            across_beam = abs(enemy_x * direction_y - enemy_y * direction_x)
+            if slime not in damaged_slimes and 0 <= along_beam <= beam_length and across_beam <= 22:
+                damage = _scaled_damage(2.0 + (level - 1) * 1.15)
+                _damage_slime(slime, damage)
+                damaged_slimes.add(slime)
+
+
+def _fire_axes(target, count):
+    dx = target.x - _player.x
+    dy = target.y - _player.y
+    base_angle = math.atan2(dy, dx)
+    spread = 0.16
+    for index in range(count):
+        angle_offset = (index - (count - 1) / 2) * spread
+        angle = base_angle + angle_offset
+        target_x = _player.x + math.cos(angle) * _player.axe_range
+        target_y = _player.y + math.sin(angle) * _player.axe_range
+        _projectiles.append(
+            AxeProjectile(
+                _player.x,
+                _player.y,
+                target_x,
+                target_y,
+                damage=_player.axe_damage,
+                speed=_player.axe_speed,
+                max_distance=_player.axe_range,
+            )
+        )
 
 
 def _explode_bomb(bomb):
@@ -483,10 +500,6 @@ def _select_upgrade(index):
     level = _player.ability_levels[ability_id]
     if ability_id == "max_health":
         _player.max_health += 20
-    elif ability_id == "axe_upgrade":
-        _player.attack_interval = max(0.2, _player.attack_interval * 0.88)
-        _player.axe_range += 55
-        _player.attack_range += 45
     elif ability_id == "bomb":
         _bomb_timer = 0.0
     elif ability_id == "shockwave":
