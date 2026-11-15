@@ -12,10 +12,13 @@ class AxeProjectile:
     IMAGE_SIZE = 56
     _image = None
 
-    def __init__(self, x, y, target_x, target_y):
+    def __init__(self, x, y, target_x, target_y, damage=None, speed=None, max_distance=None):
         if self.__class__._image is None:
             self.__class__._image = load_image(asset_path("axe_projectile.png"))
         self.image = self.__class__._image
+        self.damage = self.DAMAGE if damage is None else damage
+        self.speed = self.SPEED if speed is None else speed
+        self.max_distance = self.MAX_DISTANCE if max_distance is None else max_distance
         dx = target_x - x
         dy = target_y - y
         distance = math.hypot(dx, dy) or 1
@@ -27,12 +30,12 @@ class AxeProjectile:
         self.rotation = 0.0
 
     def update(self, delta_time):
-        travel = min(self.SPEED * delta_time, self.MAX_DISTANCE - self.distance_travelled)
+        travel = min(self.speed * delta_time, self.max_distance - self.distance_travelled)
         self.x += self.direction_x * travel
         self.y += self.direction_y * travel
         self.distance_travelled += travel
         self.rotation += delta_time * 24
-        return self.distance_travelled < self.MAX_DISTANCE
+        return self.distance_travelled < self.max_distance
 
     def draw(self, camera):
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
@@ -44,3 +47,93 @@ class AxeProjectile:
             self.IMAGE_SIZE,
             self.IMAGE_SIZE,
         )
+
+
+class LaserBeam:
+    _image = None
+    DURATION = 0.16
+
+    def __init__(self, x, y, direction_x, direction_y, length):
+        if self.__class__._image is None:
+            self.__class__._image = load_image(asset_path("laser_beam.png"))
+        self.image = self.__class__._image
+        self.x = x
+        self.y = y
+        self.direction_x = direction_x
+        self.direction_y = direction_y
+        self.length = length
+        self.remaining = self.DURATION
+
+    def update(self, delta_time):
+        self.remaining -= delta_time
+        return self.remaining > 0
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        center_x = screen_x + self.direction_x * self.length / 2
+        center_y = screen_y + self.direction_y * self.length / 2
+        angle = math.atan2(self.direction_y, self.direction_x)
+        self.image.rotate_draw(angle, center_x, center_y, self.length, 26)
+
+
+class BombProjectile:
+    SPEED = 360
+    IMAGE_SIZE = 30
+    _image = None
+
+    def __init__(self, x, y, target_x, target_y, damage, blast_radius, target=None):
+        if self.__class__._image is None:
+            self.__class__._image = load_image(asset_path("bomb.png"))
+        self.image = self.__class__._image
+        self.x = x
+        self.y = y
+        dx = target_x - x
+        dy = target_y - y
+        distance = math.hypot(dx, dy) or 1
+        self.direction_x = dx / distance
+        self.direction_y = dy / distance
+        self.target_x = target_x
+        self.target_y = target_y
+        self.target = target
+        self.damage = damage
+        self.blast_radius = blast_radius
+        self.exploded = False
+        self.rotation = 0.0
+
+    def update(self, delta_time, targets=None):
+        if targets is not None:
+            if self.target not in targets:
+                self.target = min(
+                    targets,
+                    key=lambda enemy: (enemy.x - self.x) ** 2 + (enemy.y - self.y) ** 2,
+                    default=None,
+                )
+            if self.target is not None:
+                self.target_x = self.target.x
+                self.target_y = self.target.y
+
+        dx = self.target_x - self.x
+        dy = self.target_y - self.y
+        distance = math.hypot(dx, dy)
+        if distance <= self.SPEED * delta_time or distance <= 1:
+            self.x = self.target_x
+            self.y = self.target_y
+            self.exploded = True
+            return False
+
+        self.direction_x = dx / distance
+        self.direction_y = dy / distance
+        travel = self.SPEED * delta_time
+        self.x += self.direction_x * travel
+        self.y += self.direction_y * travel
+        self.rotation += delta_time * 5
+        return True
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        self.image.rotate_draw(self.rotation, screen_x, screen_y, self.IMAGE_SIZE, self.IMAGE_SIZE)
+
+
+def draw_shuriken(image, camera, x, y, angle, size=34):
+    screen_x, screen_y = camera.world_to_screen(x, y)
+    image.rotate_draw(angle, screen_x, screen_y, size, size)

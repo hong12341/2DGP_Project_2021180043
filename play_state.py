@@ -1,42 +1,69 @@
+import math
 import random
 
-from pico2d import SDLK_ESCAPE, SDLK_a, SDLK_d, SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT
-from pico2d import SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, SDL_KEYUP
-from pico2d import clear_canvas, draw_line, draw_rectangle
+from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_a, SDLK_d, SDLK_DOWN
+from pico2d import SDLK_LEFT, SDLK_RIGHT, SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, SDL_KEYUP
+from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
 import game_framework
 import pixel_ui
 import title_state
-from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH
+from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, asset_path
+from experience import ExperienceOrb
 from player import Player
 from slime import Slime
-from weapon import AxeProjectile
+from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 
 MAX_SLIMES = 12
 SPAWN_INTERVAL = 1.8
-ATTACK_INTERVAL = 0.62
-ATTACK_RANGE = 360
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
+MAX_ABILITY_LEVEL = 5
 
 _player = None
 _camera = None
 _slimes = []
 _projectiles = []
+_laser_beams = []
+_experience_orbs = []
+_skill_rings = []
 _pressed_keys = set()
 _elapsed = 0.0
 _spawn_timer = 0.0
 _attack_timer = 0.0
 _damage_timer = 0.0
 _game_over = False
+_level_up_pending = 0
+_upgrade_choices = []
+_bomb_timer = 0.0
+_shockwave_timer = 0.0
+_shuriken_cooldowns = {}
+_shuriken_image = None
 _floor_details = []
+
+_UPGRADE_INFO = {
+    "laser": ("LASER", "PIERCING BEAM", "BASIC ATTACK"),
+    "ice": ("FREEZE", "SLOW NEARBY", "WIDER AND SLOWER"),
+    "shockwave": ("SHOCKWAVE", "AREA DAMAGE", "FASTER AND STRONGER"),
+    "max_health": ("MAX HP", "MAX HP +20", "MAX ONLY"),
+    "bomb": ("BOMB", "MORE BOMBS", "FASTER BOMB CYCLE"),
+    "shuriken": ("SHURIKEN", "ORBITING DAMAGE", "MORE FAST FAR"),
+    "magnet": ("MAGNET", "PICKUP RANGE UP", "WIDER RANGE"),
+    "attack_power": ("ATTACK POWER", "ALL DAMAGE +20 PCT", "BASIC AND SKILLS"),
+    "axe_upgrade": ("AXE UPGRADE", "FASTER FARTHER", "AXE ONLY"),
+}
+_UPGRADE_IDS = tuple(_UPGRADE_INFO)
 
 
 def enter():
-    global _player, _camera, _slimes, _projectiles, _pressed_keys, _elapsed, _spawn_timer
+    global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
+    global _skill_rings, _pressed_keys
+    global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over
+    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer
+    global _shuriken_cooldowns, _shuriken_image
     global _floor_details
 
     random.seed(17)
@@ -49,12 +76,21 @@ def enter():
         Slime("slime_red.png", 1910, 1800, speed=80, health=4),
     ]
     _projectiles = []
+    _laser_beams = []
+    _experience_orbs = []
+    _skill_rings = []
     _pressed_keys = set()
     _elapsed = 0.0
     _spawn_timer = 0.0
     _attack_timer = 0.0
     _damage_timer = 0.0
     _game_over = False
+    _level_up_pending = 0
+    _upgrade_choices = []
+    _bomb_timer = 0.0
+    _shockwave_timer = 0.0
+    _shuriken_cooldowns = {}
+    _shuriken_image = None
     _floor_details = [
         (random.randint(30, WORLD_WIDTH - 30), random.randint(30, WORLD_HEIGHT - 30),
          random.randint(12, 38), random.randint(5, 17), random.choice((0, 1)))
@@ -63,11 +99,15 @@ def enter():
 
 
 def exit():
-    global _player, _camera, _slimes, _projectiles, _pressed_keys
+    global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
+    global _skill_rings, _pressed_keys
     _player = None
     _camera = None
     _slimes = []
     _projectiles = []
+    _laser_beams = []
+    _experience_orbs = []
+    _skill_rings = []
     _pressed_keys = set()
 
 
@@ -80,6 +120,9 @@ def handle_events(event):
             game_framework.change_state(title_state)
         elif _game_over and event.key in (SDLK_RETURN, SDLK_SPACE):
             enter()
+        elif _level_up_pending:
+            if event.key in (SDLK_1, SDLK_2, SDLK_3):
+                _select_upgrade(event.key - SDLK_1)
     elif event.type == SDL_KEYUP:
         _pressed_keys.discard(event.key)
 
@@ -88,7 +131,7 @@ def update(delta_time):
     global _elapsed, _spawn_timer, _attack_timer, _damage_timer
     global _game_over
 
-    if _game_over:
+    if _game_over or _level_up_pending:
         return
 
     _elapsed += delta_time
@@ -100,8 +143,15 @@ def update(delta_time):
 
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     speed_multiplier = 1.35 if is_night else 1.0
+    ice_level = _player.ability_levels["ice"]
+    ice_radius = 80 + ice_level * 32
+    ice_slow = max(0.35, 1.0 - ice_level * 0.13)
     for slime in _slimes:
-        slime.update(delta_time, _player.x, _player.y, speed_multiplier)
+        dx = _player.x - slime.x
+        dy = _player.y - slime.y
+        slowed = ice_level > 0 and dx * dx + dy * dy <= ice_radius * ice_radius
+        slime_speed = speed_multiplier * (ice_slow if slowed else 1.0)
+        slime.update(delta_time, _player.x, _player.y, slime_speed)
         distance = ((_player.x - slime.x) ** 2 + (_player.y - slime.y) ** 2) ** 0.5
         if distance < 43 and _damage_timer <= 0:
             _player.health = max(0, _player.health - 10)
@@ -110,26 +160,58 @@ def update(delta_time):
                 _game_over = True
 
     _update_projectiles(delta_time)
+    _update_ability_effects(delta_time)
+    _update_experience_orbs(delta_time)
+    if _level_up_pending or _game_over:
+        return
 
     if _spawn_timer >= SPAWN_INTERVAL and len(_slimes) < MAX_SLIMES:
         _spawn_timer = 0.0
         _spawn_slime(is_night)
 
-    if _attack_timer >= ATTACK_INTERVAL and _slimes:
+    laser_level = _player.ability_levels["laser"]
+    attack_range = 560 + laser_level * 90 if laser_level else _player.attack_range
+    targets = [
+        slime for slime in _slimes
+        if (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2 <= attack_range ** 2
+    ]
+    attack_interval = max(0.35, 1.05 - (laser_level - 1) * 0.13) if laser_level else _player.attack_interval
+    if _attack_timer >= attack_interval and targets:
         _attack_timer = 0.0
         target = min(
-            _slimes,
+            targets,
             key=lambda slime: (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2,
         )
-        distance = ((target.x - _player.x) ** 2 + (target.y - _player.y) ** 2) ** 0.5
-        if distance <= ATTACK_RANGE:
-            _projectiles.append(AxeProjectile(_player.x, _player.y, target.x, target.y))
+        if laser_level:
+            _fire_laser(target, laser_level)
+        else:
+            _projectiles.append(
+                AxeProjectile(
+                    _player.x,
+                    _player.y,
+                    target.x,
+                    target.y,
+                    damage=_player.axe_damage,
+                    speed=_player.axe_speed,
+                    max_distance=_player.axe_range,
+                )
+            )
 
 
 def _update_projectiles(delta_time):
     surviving_projectiles = []
     for projectile in _projectiles:
-        if not projectile.update(delta_time):
+        if isinstance(projectile, BombProjectile):
+            still_active = projectile.update(delta_time, _slimes)
+        else:
+            still_active = projectile.update(delta_time)
+        if not still_active:
+            if isinstance(projectile, BombProjectile) and projectile.exploded:
+                _explode_bomb(projectile)
+            continue
+
+        if isinstance(projectile, BombProjectile):
+            surviving_projectiles.append(projectile)
             continue
 
         hit_slime = next(
@@ -143,16 +225,229 @@ def _update_projectiles(delta_time):
             surviving_projectiles.append(projectile)
             continue
 
-        hit_slime.health -= projectile.DAMAGE
-        if hit_slime.health <= 0:
-            _slimes.remove(hit_slime)
-            _player.experience += 1
-            if _player.experience >= _player.level * 5:
-                _player.experience -= _player.level * 5
-                _player.level += 1
-                _player.health = min(_player.max_health, _player.health + 15)
+        _damage_slime(hit_slime, _scaled_damage(projectile.damage))
 
     _projectiles[:] = surviving_projectiles
+
+
+def _damage_slime(slime, damage):
+    if slime not in _slimes:
+        return
+    slime.health -= damage
+    if slime.health <= 0:
+        _slimes.remove(slime)
+        _experience_orbs.append(ExperienceOrb(slime.x, slime.y))
+
+
+def _scaled_damage(base_damage):
+    power_level = _player.ability_levels["attack_power"]
+    return base_damage * (1 + power_level * 0.2)
+
+
+def _fire_laser(target, level):
+    dx = target.x - _player.x
+    dy = target.y - _player.y
+    distance = math.hypot(dx, dy) or 1
+    direction_x = dx / distance
+    direction_y = dy / distance
+    beam_length = 560 + level * 90
+    _laser_beams.append(LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length))
+
+    for slime in list(_slimes):
+        enemy_x = slime.x - _player.x
+        enemy_y = slime.y - _player.y
+        along_beam = enemy_x * direction_x + enemy_y * direction_y
+        across_beam = abs(enemy_x * direction_y - enemy_y * direction_x)
+        if 0 <= along_beam <= beam_length and across_beam <= 22:
+            damage = _scaled_damage(2.0 + (level - 1) * 1.15)
+            _damage_slime(slime, damage)
+
+
+def _explode_bomb(bomb):
+    radius_squared = bomb.blast_radius * bomb.blast_radius
+    for slime in list(_slimes):
+        dx = slime.x - bomb.x
+        dy = slime.y - bomb.y
+        if dx * dx + dy * dy <= radius_squared:
+            _damage_slime(slime, _scaled_damage(bomb.damage))
+    _skill_rings.append({
+        "x": bomb.x,
+        "y": bomb.y,
+        "radius": bomb.blast_radius,
+        "remaining": 0.38,
+        "duration": 0.38,
+        "color": (255, 166, 70),
+    })
+
+
+def _fire_bombs(level):
+    visible_slimes = [
+        slime for slime in _slimes
+        if 0 <= slime.x - _camera.x <= SCREEN_WIDTH
+        and 0 <= slime.y - _camera.y <= SCREEN_HEIGHT
+    ]
+    if not visible_slimes:
+        return
+
+    targets = random.sample(visible_slimes, min(level, len(visible_slimes)))
+    for target in targets:
+        _projectiles.append(
+            BombProjectile(
+                _player.x,
+                _player.y,
+                target.x,
+                target.y,
+                damage=2.0 + level * 1.25,
+                blast_radius=45 + level * 13,
+                target=target,
+            )
+        )
+
+
+def _trigger_shockwave(level):
+    radius = 80 + level * 30
+    damage = _scaled_damage(1.0 + level * 0.8)
+    for slime in list(_slimes):
+        dx = slime.x - _player.x
+        dy = slime.y - _player.y
+        if dx * dx + dy * dy <= radius * radius:
+            _damage_slime(slime, damage)
+    _skill_rings.append({
+        "x": _player.x,
+        "y": _player.y,
+        "radius": radius,
+        "remaining": 0.48,
+        "duration": 0.48,
+        "color": (255, 229, 132),
+    })
+
+
+def _update_shuriken(delta_time, level):
+    for enemy_id in list(_shuriken_cooldowns):
+        remaining = _shuriken_cooldowns[enemy_id] - delta_time
+        if remaining <= 0:
+            del _shuriken_cooldowns[enemy_id]
+        else:
+            _shuriken_cooldowns[enemy_id] = remaining
+
+    count = level
+    orbit_radius = 52 + level * 19
+    orbit_speed = 2.4 + level * 0.55
+    for index in range(count):
+        angle = _elapsed * orbit_speed + math.tau * index / count
+        shuriken_x = _player.x + math.cos(angle) * orbit_radius
+        shuriken_y = _player.y + math.sin(angle) * orbit_radius
+        for slime in list(_slimes):
+            dx = slime.x - shuriken_x
+            dy = slime.y - shuriken_y
+            if dx * dx + dy * dy > 25 ** 2 or id(slime) in _shuriken_cooldowns:
+                continue
+            damage = _scaled_damage(1.5 + level * 0.55)
+            _damage_slime(slime, damage)
+            _shuriken_cooldowns[id(slime)] = 0.55
+
+
+def _update_ability_effects(delta_time):
+    global _bomb_timer, _shockwave_timer
+
+    _laser_beams[:] = [beam for beam in _laser_beams if beam.update(delta_time)]
+    for ring in _skill_rings:
+        ring["remaining"] -= delta_time
+    _skill_rings[:] = [ring for ring in _skill_rings if ring["remaining"] > 0]
+
+    bomb_level = _player.ability_levels["bomb"]
+    if bomb_level:
+        _bomb_timer += delta_time
+        bomb_interval = max(0.7, 5.2 * (0.82 ** (bomb_level - 1)))
+        if _bomb_timer >= bomb_interval:
+            _bomb_timer = 0.0
+            _fire_bombs(bomb_level)
+
+    shockwave_level = _player.ability_levels["shockwave"]
+    if shockwave_level:
+        _shockwave_timer += delta_time
+        shockwave_interval = max(0.65, 3.3 - (shockwave_level - 1) * 0.55)
+        if _shockwave_timer >= shockwave_interval:
+            _shockwave_timer = 0.0
+            _trigger_shockwave(shockwave_level)
+
+    shuriken_level = _player.ability_levels["shuriken"]
+    if shuriken_level:
+        _update_shuriken(delta_time, shuriken_level)
+
+
+def _update_experience_orbs(delta_time):
+    global _level_up_pending, _upgrade_choices
+
+    remaining_orbs = []
+    magnet_level = _player.ability_levels["magnet"]
+    pickup_radius = ExperienceOrb.PICKUP_RADIUS + magnet_level * 65
+    for orb in _experience_orbs:
+        orb.update(delta_time)
+        distance_squared = (_player.x - orb.x) ** 2 + (_player.y - orb.y) ** 2
+        if distance_squared > pickup_radius ** 2:
+            remaining_orbs.append(orb)
+            continue
+
+        _player.experience += orb.value
+        while _player.experience >= _player.level * 5:
+            _player.experience -= _player.level * 5
+            _player.level += 1
+            _level_up_pending += 1
+
+    _experience_orbs[:] = remaining_orbs
+    if _level_up_pending and not _upgrade_choices:
+        _roll_upgrade_choices()
+
+
+def _roll_upgrade_choices():
+    global _level_up_pending, _upgrade_choices
+
+    ability_levels = _player.ability_levels
+    eligible = [
+        ability_id for ability_id in _UPGRADE_IDS
+        if ability_levels[ability_id] < MAX_ABILITY_LEVEL
+        and not (ability_id == "axe_upgrade" and ability_levels["laser"] > 0)
+    ]
+    _upgrade_choices = random.sample(eligible, min(3, len(eligible)))
+    if not _upgrade_choices:
+        _level_up_pending = 0
+
+
+def _select_upgrade(index):
+    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _attack_timer
+
+    if not _level_up_pending or not 0 <= index < len(_upgrade_choices):
+        return
+
+    ability_id = _upgrade_choices[index]
+    if ability_id == "laser" and _player.ability_levels["laser"] == 0:
+        _player.ability_levels["axe_upgrade"] = 0
+        _player.axe_damage = 2
+        _player.axe_speed = 520
+        _player.axe_range = 460
+        _player.attack_range = Player.ATTACK_RANGE
+        _player.attack_interval = 0.62
+        _attack_timer = 0.0
+
+    _player.ability_levels[ability_id] += 1
+    level = _player.ability_levels[ability_id]
+    if ability_id == "max_health":
+        _player.max_health += 20
+    elif ability_id == "axe_upgrade":
+        _player.attack_interval = max(0.2, _player.attack_interval * 0.88)
+        _player.axe_range += 55
+        _player.attack_range += 45
+    elif ability_id == "bomb":
+        _bomb_timer = 0.0
+    elif ability_id == "shockwave":
+        _shockwave_timer = 0.0
+
+    _level_up_pending -= 1
+    if _level_up_pending:
+        _roll_upgrade_choices()
+    else:
+        _upgrade_choices = []
 
 
 def _spawn_slime(is_night):
@@ -244,16 +539,81 @@ def _draw_hud(is_night):
         (171, 210, 149) if is_night_now else (255, 221, 130),
         scale=3,
     )
-    indicator_ratio = cycle_time / cycle_length
     pixel_ui.draw_bar(
         SCREEN_WIDTH - 154,
         SCREEN_HEIGHT - 64,
         126,
         8,
-        indicator_ratio,
+        cycle_time / cycle_length,
         (147, 190, 130) if is_night else (234, 190, 89),
         background=(28, 42, 35),
     )
+
+
+def _draw_level_up():
+    draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 185, filled=True)
+    draw_rectangle(220, 204, 1060, 516, 25, 43, 37, 250, filled=True)
+    draw_rectangle(220, 204, 1060, 516, 199, 157, 86)
+    pixel_ui.draw_text("LEVEL UP", 550, 462, (255, 227, 120), scale=5, spacing=3)
+    pixel_ui.draw_text("PRESS 1 2 OR 3", 520, 428, (226, 218, 172), scale=3)
+
+    card_width = 236
+    gap = 22
+    total_width = len(_upgrade_choices) * card_width + max(0, len(_upgrade_choices) - 1) * gap
+    first_x = (SCREEN_WIDTH - total_width) // 2
+    for index, upgrade in enumerate(_upgrade_choices):
+        x = first_x + index * (card_width + gap)
+        pixel_ui.draw_bar(x, 238, card_width, 180, 0, (146, 205, 103), background=(38, 63, 49))
+        pixel_ui.draw_text(str(index + 1), x + 108, 386, (255, 227, 120), scale=4)
+        title, description, detail = _UPGRADE_INFO[upgrade]
+        current_level = _player.ability_levels[upgrade]
+        pixel_ui.draw_text(title, x + 18, 348, (242, 239, 213), scale=2, spacing=1)
+        pixel_ui.draw_text(description, x + 18, 316, (145, 220, 177), scale=2, spacing=1)
+        pixel_ui.draw_text(detail, x + 18, 286, (184, 202, 180), scale=2, spacing=1)
+        pixel_ui.draw_text(
+            f"LV {current_level + 1} OF {MAX_ABILITY_LEVEL}",
+            x + 18,
+            254,
+            (255, 227, 120),
+            scale=2,
+            spacing=1,
+        )
+
+
+def _draw_skill_effects():
+    global _shuriken_image
+
+    ice_level = _player.ability_levels["ice"]
+    if ice_level:
+        screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
+        draw_circle(
+            screen_x,
+            screen_y,
+            80 + ice_level * 32,
+            80,
+            190,
+            255,
+            105,
+        )
+
+    shuriken_level = _player.ability_levels["shuriken"]
+    if shuriken_level:
+        if _shuriken_image is None:
+            _shuriken_image = load_image(asset_path("shuriken.png"))
+        count = shuriken_level
+        radius = 52 + shuriken_level * 19
+        speed = 2.4 + shuriken_level * 0.55
+        for index in range(count):
+            angle = _elapsed * speed + math.tau * index / count
+            x = _player.x + math.cos(angle) * radius
+            y = _player.y + math.sin(angle) * radius
+            draw_shuriken(_shuriken_image, _camera, x, y, angle * 3)
+
+    for ring in _skill_rings:
+        progress = 1 - ring["remaining"] / ring["duration"]
+        radius = max(2, ring["radius"] * progress)
+        screen_x, screen_y = _camera.world_to_screen(ring["x"], ring["y"])
+        draw_circle(screen_x, screen_y, radius, *ring["color"], 220)
 
 
 def _draw_game_over():
@@ -268,13 +628,20 @@ def _draw_game_over():
 def draw():
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     _draw_background(is_night)
+    for orb in _experience_orbs:
+        orb.draw(_camera)
     actors = [(slime.y, slime) for slime in _slimes]
     actors.append((_player.y, _player))
     for _, actor in sorted(actors, key=lambda item: item[0]):
         actor.draw(_camera)
+    _draw_skill_effects()
     for projectile in _projectiles:
         projectile.draw(_camera)
+    for beam in _laser_beams:
+        beam.draw(_camera)
 
     _draw_hud(is_night)
     if _game_over:
         _draw_game_over()
+    elif _level_up_pending:
+        _draw_level_up()

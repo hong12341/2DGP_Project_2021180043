@@ -9,6 +9,18 @@ class Player:
     FRAME_RATE = 8
     SPEED = 260
     DOWN, LEFT, RIGHT, UP = range(4)
+    ATTACK_RANGE = 360
+    ABILITY_IDS = (
+        "laser",
+        "ice",
+        "shockwave",
+        "max_health",
+        "bomb",
+        "shuriken",
+        "magnet",
+        "attack_power",
+        "axe_upgrade",
+    )
 
     def __init__(self):
         self.image = load_image(asset_path("player_directional_sheet.png"))
@@ -21,6 +33,12 @@ class Player:
         self.max_health = 100
         self.experience = 0
         self.level = 1
+        self.ability_levels = {ability_id: 0 for ability_id in self.ABILITY_IDS}
+        self.axe_damage = 2
+        self.axe_speed = 520
+        self.axe_range = 460
+        self.attack_range = self.ATTACK_RANGE
+        self.attack_interval = 0.62
 
     def update(self, delta_time, pressed_keys):
         horizontal = int(SDLK_d in pressed_keys or SDLK_RIGHT in pressed_keys)
