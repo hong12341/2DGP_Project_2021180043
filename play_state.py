@@ -1,7 +1,8 @@
 import math
 import random
 
-from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_a, SDLK_d, SDLK_DOWN
+from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE
+from pico2d import SDLK_a, SDLK_d, SDLK_DOWN
 from pico2d import SDLK_LEFT, SDLK_RIGHT, SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, SDL_KEYUP
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
