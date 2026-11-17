@@ -51,10 +51,33 @@ def _save_health_drop():
     image.resize((64, 64), Image.Resampling.NEAREST).save(ROOT / "health_drop.png")
 
 
+def _save_experience_vacuum():
+    image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.ellipse((3, 3, 45, 45), fill="#192f3b", outline="#82e9ff", width=3)
+    draw.ellipse((12, 12, 36, 36), outline="#b4f7ff", width=3)
+    draw.polygon(((24, 7), (29, 21), (41, 24), (29, 27), (24, 41), (19, 27), (7, 24), (19, 21)), fill="#6ee8f5")
+    draw.ellipse((21, 21, 27, 27), fill="#fff5bd")
+    image.resize((64, 64), Image.Resampling.NEAREST).save(ROOT / "experience_vacuum.png")
+
+
+def _save_supply_chest():
+    image = Image.new("RGBA", (48, 48), (0, 0, 0, 0))
+    draw = ImageDraw.Draw(image)
+    draw.rounded_rectangle((4, 12, 44, 40), radius=5, fill="#704931", outline="#172b2a", width=3)
+    draw.arc((5, 6, 43, 29), 180, 360, fill="#c68a4a", width=7)
+    draw.line((8, 24, 40, 24), fill="#e2b45e", width=3)
+    draw.rectangle((21, 21, 27, 30), fill="#f2d579")
+    draw.rectangle((22, 23, 26, 27), fill="#6d4930")
+    image.resize((64, 64), Image.Resampling.NEAREST).save(ROOT / "supply_chest.png")
+
+
 def main():
     _save_king()
     _save_health_drop()
-    print("Created slime_king_sheet.png and health_drop.png")
+    _save_experience_vacuum()
+    _save_supply_chest()
+    print("Created boss and chest item sprites")
 
 
 if __name__ == "__main__":

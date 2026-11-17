@@ -8,7 +8,7 @@ from game_config import asset_path
 class SlimeKing:
     FRAME_SIZE = 96
     FRAME_RATE = 6
-    MAX_HEALTH = 720
+    MAX_HEALTH = 360
     SPEED = 34
     JUMP_INTERVAL = 5.2
     JUMP_TELEGRAPH = 0.72
@@ -69,8 +69,11 @@ class SlimeKing:
     def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
-        draw_width = 192 if not self.is_jumping else 216
-        draw_height = draw_width if not self.is_jumping else 156
+        bounce = math.sin(self.animation_time * 8.0) * 7
+        squash = 1.0 + math.sin(self.animation_time * 8.0) * 0.06
+        draw_width = int((192 if not self.is_jumping else 216) * squash)
+        draw_height = int((192 if not self.is_jumping else 156) / squash)
+        screen_y += bounce if not self.is_jumping else 0
         if self.facing_left:
             self.image.clip_composite_draw(
                 frame * self.FRAME_SIZE,
@@ -116,3 +119,45 @@ class RecoveryItem:
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         bob = math.sin(self.animation_time * 5.0) * 4
         self.IMAGE.draw(screen_x, screen_y + bob, 46, 46)
+
+
+class ExperienceVacuumItem:
+    IMAGE = None
+    PICKUP_RADIUS = 42
+
+    def __init__(self, x, y):
+        if self.__class__.IMAGE is None:
+            self.__class__.IMAGE = load_image(asset_path("experience_vacuum.png"))
+        self.x = x
+        self.y = y
+        self.animation_time = 0.0
+
+    def update(self, delta_time):
+        self.animation_time += delta_time
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        bob = math.sin(self.animation_time * 5.0) * 4
+        self.IMAGE.draw(screen_x, screen_y + bob, 46, 46)
+
+
+class SupplyChest:
+    IMAGE = None
+    MAX_HEALTH = 2
+    HIT_RADIUS = 30
+
+    def __init__(self, x, y):
+        if self.__class__.IMAGE is None:
+            self.__class__.IMAGE = load_image(asset_path("supply_chest.png"))
+        self.x = x
+        self.y = y
+        self.health = self.MAX_HEALTH
+        self.animation_time = 0.0
+
+    def update(self, delta_time):
+        self.animation_time += delta_time
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        bob = math.sin(self.animation_time * 4.0) * 2
+        self.IMAGE.draw(screen_x, screen_y + bob, 58, 52)

@@ -7,7 +7,7 @@ from pico2d import SDLK_LEFT, SDLK_RIGHT, SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, 
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
-from boss import RecoveryItem, SlimeKing
+from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest
 import game_framework
 import pixel_ui
 import title_state
@@ -37,6 +37,7 @@ BOSS_JUMP_DAMAGE = 25
 BOSS_JUMP_RADIUS = 105
 BOSS_PULSE_DAMAGE = 12
 BOSS_PULSE_RADIUS = 220
+CHEST_COUNT = 8
 
 _player = None
 _camera = None
@@ -63,6 +64,7 @@ _floor_details = []
 _boss = None
 _boss_spawned = False
 _recovery_items = []
+_chests = []
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
@@ -88,7 +90,7 @@ def enter():
     global _attack_timer, _damage_timer, _game_over
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
-    global _floor_details, _boss, _boss_spawned, _recovery_items
+    global _floor_details, _boss, _boss_spawned, _recovery_items, _chests
 
     random.seed(17)
     _player = Player()
@@ -121,6 +123,13 @@ def enter():
     _boss = None
     _boss_spawned = False
     _recovery_items = []
+    _chests = [
+        SupplyChest(
+            random.randint(100, WORLD_WIDTH - 100),
+            random.randint(100, WORLD_HEIGHT - 100),
+        )
+        for _ in range(CHEST_COUNT)
+    ]
     _floor_details = [
         (random.randint(30, WORLD_WIDTH - 30), random.randint(30, WORLD_HEIGHT - 30),
          random.randint(12, 38), random.randint(5, 17), random.choice((0, 1)))
@@ -131,7 +140,7 @@ def enter():
 def exit():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
-    global _boss, _recovery_items
+    global _boss, _recovery_items, _chests
     _player = None
     _camera = None
     _slimes = []
@@ -141,6 +150,7 @@ def exit():
     _skill_rings = []
     _boss = None
     _recovery_items = []
+    _chests = []
     _pressed_keys = set()
 
 
@@ -178,6 +188,8 @@ def update(delta_time):
     if not _boss_spawned and _player.level >= BOSS_LEVEL_REQUIREMENTS[0]:
         _spawn_boss()
     _update_boss(delta_time)
+    for chest in _chests:
+        chest.update(delta_time)
 
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     speed_multiplier = 1.35 if is_night else 1.0
@@ -299,11 +311,16 @@ def _active_enemies():
     enemies = list(_slimes)
     if _boss is not None:
         enemies.append(_boss)
+    enemies.extend(_chests)
     return enemies
 
 
 def _enemy_hit_radius(enemy):
-    return 72 if enemy is _boss else 32
+    if enemy is _boss:
+        return 72
+    if isinstance(enemy, SupplyChest):
+        return enemy.HIT_RADIUS
+    return 32
 
 
 def _spawn_boss():
@@ -447,8 +464,32 @@ def _damage_enemy(enemy, damage):
         _boss.health -= damage
         if _boss.health <= 0:
             _defeat_boss()
+    elif isinstance(enemy, SupplyChest):
+        _damage_chest(enemy, damage)
     else:
         _damage_slime(enemy, damage)
+
+
+def _damage_chest(chest, damage):
+    if chest not in _chests:
+        return
+    chest.health -= damage
+    if chest.health > 0:
+        return
+
+    _chests.remove(chest)
+    if random.random() < 0.5:
+        _recovery_items.append(RecoveryItem(chest.x, chest.y))
+    else:
+        _recovery_items.append(ExperienceVacuumItem(chest.x, chest.y))
+    _skill_rings.append({
+        "x": chest.x,
+        "y": chest.y,
+        "radius": 42,
+        "remaining": 0.3,
+        "duration": 0.3,
+        "color": (255, 215, 104),
+    })
 
 
 def _defeat_boss():
@@ -671,17 +712,23 @@ def _update_experience_orbs(delta_time):
             remaining_orbs.append(orb)
             continue
 
-        experience_level = _player.ability_levels["experience_gain"]
-        experience_multiplier = 1.0 + experience_level * 0.2
-        _player.experience += orb.value * experience_multiplier
-        while _player.experience >= _player.level * 5:
-            _player.experience -= _player.level * 5
-            _player.level += 1
-            _level_up_pending += 1
+        _grant_experience(orb.value)
 
     _experience_orbs[:] = remaining_orbs
     if _level_up_pending and not _upgrade_choices:
         _roll_upgrade_choices()
+
+
+def _grant_experience(value):
+    global _level_up_pending
+
+    experience_level = _player.ability_levels["experience_gain"]
+    experience_multiplier = 1.0 + experience_level * 0.2
+    _player.experience += value * experience_multiplier
+    while _player.experience >= _player.level * 5:
+        _player.experience -= _player.level * 5
+        _player.level += 1
+        _level_up_pending += 1
 
 
 def _update_recovery_items(delta_time):
@@ -690,7 +737,11 @@ def _update_recovery_items(delta_time):
         item.update(delta_time)
         distance_squared = (_player.x - item.x) ** 2 + (_player.y - item.y) ** 2
         if distance_squared <= item.PICKUP_RADIUS ** 2:
-            _player.health = min(_player.max_health, _player.health + item.HEAL_AMOUNT)
+            if isinstance(item, ExperienceVacuumItem):
+                _grant_experience(sum(orb.value for orb in _experience_orbs))
+                _experience_orbs.clear()
+            else:
+                _player.health = min(_player.max_health, _player.health + item.HEAL_AMOUNT)
         else:
             remaining_items.append(item)
     _recovery_items[:] = remaining_items
@@ -847,7 +898,7 @@ def _draw_hud(is_night):
     if _boss is not None:
         boss_bar_width = 420
         boss_bar_x = (SCREEN_WIDTH - boss_bar_width) // 2
-        pixel_ui.draw_text_center("슬라임 킹", SCREEN_WIDTH / 2, SCREEN_HEIGHT - 34, (255, 215, 104), scale=0.95)
+        pixel_ui.draw_text_center("슬라임킹", SCREEN_WIDTH / 2, SCREEN_HEIGHT - 34, (255, 215, 104), scale=0.95)
         pixel_ui.draw_bar(
             boss_bar_x,
             SCREEN_HEIGHT - 58,
@@ -984,6 +1035,8 @@ def draw():
     _draw_background(is_night)
     for orb in _experience_orbs:
         orb.draw(_camera)
+    for chest in _chests:
+        chest.draw(_camera)
     for item in _recovery_items:
         item.draw(_camera)
     actors = [(slime.y, slime) for slime in _slimes]
