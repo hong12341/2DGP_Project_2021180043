@@ -8,8 +8,8 @@ from game_config import asset_path
 class SlimeKing:
     FRAME_SIZE = 96
     FRAME_RATE = 6
-    MAX_HEALTH = 180
-    SPEED = 42
+    MAX_HEALTH = 720
+    SPEED = 34
     JUMP_INTERVAL = 5.2
     JUMP_TELEGRAPH = 0.72
     PULSE_INTERVAL = 4.0
@@ -69,8 +69,8 @@ class SlimeKing:
     def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
-        draw_width = 128 if not self.is_jumping else 144
-        draw_height = draw_width if not self.is_jumping else 104
+        draw_width = 192 if not self.is_jumping else 216
+        draw_height = draw_width if not self.is_jumping else 156
         if self.facing_left:
             self.image.clip_composite_draw(
                 frame * self.FRAME_SIZE,

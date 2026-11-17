@@ -32,7 +32,7 @@ LASER_RANGE_PER_LEVEL = 55
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
 HEALTH_REGEN_PER_SECOND = 0.005
-BOSS_SPAWN_TIME = 55.0
+BOSS_LEVEL_REQUIREMENTS = (5, 10, 15)
 BOSS_JUMP_DAMAGE = 25
 BOSS_JUMP_RADIUS = 105
 BOSS_PULSE_DAMAGE = 12
@@ -175,7 +175,7 @@ def update(delta_time):
     _regenerate_player_health(delta_time)
     _camera.follow(_player.x, _player.y)
 
-    if not _boss_spawned and _elapsed >= BOSS_SPAWN_TIME:
+    if not _boss_spawned and _player.level >= BOSS_LEVEL_REQUIREMENTS[0]:
         _spawn_boss()
     _update_boss(delta_time)
 
@@ -266,7 +266,7 @@ def _update_projectiles(delta_time):
         hit_enemy = next(
             (
                 enemy for enemy in _active_enemies()
-                if (enemy.x - projectile.x) ** 2 + (enemy.y - projectile.y) ** 2 < 32 ** 2
+                if (enemy.x - projectile.x) ** 2 + (enemy.y - projectile.y) ** 2 < _enemy_hit_radius(enemy) ** 2
             ),
             None,
         )
@@ -302,6 +302,10 @@ def _active_enemies():
     return enemies
 
 
+def _enemy_hit_radius(enemy):
+    return 72 if enemy is _boss else 32
+
+
 def _spawn_boss():
     global _boss, _boss_spawned
 
@@ -333,7 +337,7 @@ def _update_boss(delta_time):
             _damage_boss_pulse(event_x, event_y)
 
     distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
-    if distance < 70 and not _boss.is_jumping:
+    if distance < 108 and not _boss.is_jumping:
         _damage_player(16)
 
 
