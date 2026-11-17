@@ -26,6 +26,8 @@ SLIME_MIN_DISTANCE = 64.0
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
+LASER_BASE_RANGE = 420
+LASER_RANGE_PER_LEVEL = 55
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
 HEALTH_REGEN_PER_SECOND = 0.005
@@ -201,7 +203,11 @@ def update(delta_time):
         _spawn_slime(is_night)
 
     laser_level = _player.ability_levels["laser"]
-    attack_range = 560 + laser_level * 90 if laser_level else _player.attack_range
+    attack_range = (
+        LASER_BASE_RANGE + laser_level * LASER_RANGE_PER_LEVEL
+        if laser_level
+        else _player.attack_range
+    )
     targets = [
         slime for slime in _slimes
         if (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2 <= attack_range ** 2
@@ -340,7 +346,7 @@ def _scaled_damage(base_damage):
 
 
 def _fire_laser(targets, level):
-    beam_length = 560 + level * 90
+    beam_length = LASER_BASE_RANGE + level * LASER_RANGE_PER_LEVEL
     damaged_slimes = set()
     for target in targets[:level]:
         dx = target.x - _player.x
