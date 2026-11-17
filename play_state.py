@@ -7,6 +7,7 @@ from pico2d import SDLK_LEFT, SDLK_RIGHT, SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, 
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
+from boss import RecoveryItem, SlimeKing
 import game_framework
 import pixel_ui
 import title_state
@@ -31,6 +32,11 @@ LASER_RANGE_PER_LEVEL = 55
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
 HEALTH_REGEN_PER_SECOND = 0.005
+BOSS_SPAWN_TIME = 55.0
+BOSS_JUMP_DAMAGE = 25
+BOSS_JUMP_RADIUS = 105
+BOSS_PULSE_DAMAGE = 12
+BOSS_PULSE_RADIUS = 220
 
 _player = None
 _camera = None
@@ -54,6 +60,9 @@ _shuriken_cooldowns = {}
 _shuriken_image = None
 _skill_icons = {}
 _floor_details = []
+_boss = None
+_boss_spawned = False
+_recovery_items = []
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
@@ -79,7 +88,7 @@ def enter():
     global _attack_timer, _damage_timer, _game_over
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
-    global _floor_details
+    global _floor_details, _boss, _boss_spawned, _recovery_items
 
     random.seed(17)
     _player = Player()
@@ -109,6 +118,9 @@ def enter():
     _ice_burst_timer = 0.0
     _shuriken_cooldowns = {}
     _shuriken_image = None
+    _boss = None
+    _boss_spawned = False
+    _recovery_items = []
     _floor_details = [
         (random.randint(30, WORLD_WIDTH - 30), random.randint(30, WORLD_HEIGHT - 30),
          random.randint(12, 38), random.randint(5, 17), random.choice((0, 1)))
@@ -119,6 +131,7 @@ def enter():
 def exit():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
+    global _boss, _recovery_items
     _player = None
     _camera = None
     _slimes = []
@@ -126,6 +139,8 @@ def exit():
     _laser_beams = []
     _experience_orbs = []
     _skill_rings = []
+    _boss = None
+    _recovery_items = []
     _pressed_keys = set()
 
 
@@ -160,6 +175,10 @@ def update(delta_time):
     _regenerate_player_health(delta_time)
     _camera.follow(_player.x, _player.y)
 
+    if not _boss_spawned and _elapsed >= BOSS_SPAWN_TIME:
+        _spawn_boss()
+    _update_boss(delta_time)
+
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     speed_multiplier = 1.35 if is_night else 1.0
     ice_level = _player.ability_levels["ice"]
@@ -182,16 +201,14 @@ def update(delta_time):
         )
         distance = ((_player.x - slime.x) ** 2 + (_player.y - slime.y) ** 2) ** 0.5
         if distance < 43 and _damage_timer <= 0:
-            _player.health = max(0, _player.health - 10)
-            _damage_timer = 0.55
-            if _player.health == 0:
-                _game_over = True
+            _damage_player(10)
 
     _resolve_slime_overlaps()
 
     _update_projectiles(delta_time)
     _update_ability_effects(delta_time)
     _update_experience_orbs(delta_time)
+    _update_recovery_items(delta_time)
     if _level_up_pending or _game_over:
         return
 
@@ -212,6 +229,8 @@ def update(delta_time):
         slime for slime in _slimes
         if (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2 <= attack_range ** 2
     ]
+    if _boss is not None and (_boss.x - _player.x) ** 2 + (_boss.y - _player.y) ** 2 <= attack_range ** 2:
+        targets.append(_boss)
     attack_speed_level = _player.ability_levels["attack_speed"]
     attack_speed_multiplier = max(0.5, 1.0 - attack_speed_level * 0.1)
     attack_interval = _player.attack_interval * attack_speed_multiplier
@@ -244,18 +263,18 @@ def _update_projectiles(delta_time):
             surviving_projectiles.append(projectile)
             continue
 
-        hit_slime = next(
+        hit_enemy = next(
             (
-                slime for slime in _slimes
-                if (slime.x - projectile.x) ** 2 + (slime.y - projectile.y) ** 2 < 32 ** 2
+                enemy for enemy in _active_enemies()
+                if (enemy.x - projectile.x) ** 2 + (enemy.y - projectile.y) ** 2 < 32 ** 2
             ),
             None,
         )
-        if hit_slime is None:
+        if hit_enemy is None:
             surviving_projectiles.append(projectile)
             continue
 
-        _damage_slime(hit_slime, _scaled_damage(projectile.damage))
+        _damage_enemy(hit_enemy, _scaled_damage(projectile.damage))
 
     _projectiles[:] = surviving_projectiles
 
@@ -263,6 +282,85 @@ def _update_projectiles(delta_time):
 def _regenerate_player_health(delta_time):
     regen_amount = _player.max_health * HEALTH_REGEN_PER_SECOND * delta_time
     _player.health = min(_player.max_health, _player.health + regen_amount)
+
+
+def _damage_player(amount):
+    global _damage_timer, _game_over
+
+    if _damage_timer > 0 or _game_over:
+        return
+    _player.health = max(0, _player.health - amount)
+    _damage_timer = 0.55
+    if _player.health == 0:
+        _game_over = True
+
+
+def _active_enemies():
+    enemies = list(_slimes)
+    if _boss is not None:
+        enemies.append(_boss)
+    return enemies
+
+
+def _spawn_boss():
+    global _boss, _boss_spawned
+
+    _boss_spawned = True
+    angle = random.random() * math.tau
+    spawn_distance = 420
+    spawn_x = max(120, min(WORLD_WIDTH - 120, _player.x + math.cos(angle) * spawn_distance))
+    spawn_y = max(120, min(WORLD_HEIGHT - 120, _player.y + math.sin(angle) * spawn_distance))
+    _boss = SlimeKing(spawn_x, spawn_y)
+
+
+def _update_boss(delta_time):
+    if _boss is None:
+        return
+
+    for event, event_x, event_y in _boss.update(delta_time, _player.x, _player.y):
+        if event == "jump_start":
+            _skill_rings.append({
+                "x": event_x,
+                "y": event_y,
+                "radius": BOSS_JUMP_RADIUS,
+                "remaining": _boss.JUMP_TELEGRAPH,
+                "duration": _boss.JUMP_TELEGRAPH,
+                "color": (255, 108, 104),
+            })
+        elif event == "jump_land":
+            _damage_boss_landing(event_x, event_y)
+        elif event == "pulse":
+            _damage_boss_pulse(event_x, event_y)
+
+    distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
+    if distance < 70 and not _boss.is_jumping:
+        _damage_player(16)
+
+
+def _damage_boss_landing(x, y):
+    if (_player.x - x) ** 2 + (_player.y - y) ** 2 <= BOSS_JUMP_RADIUS ** 2:
+        _damage_player(BOSS_JUMP_DAMAGE)
+    _skill_rings.append({
+        "x": x,
+        "y": y,
+        "radius": BOSS_JUMP_RADIUS,
+        "remaining": 0.45,
+        "duration": 0.45,
+        "color": (255, 135, 88),
+    })
+
+
+def _damage_boss_pulse(x, y):
+    if (_player.x - x) ** 2 + (_player.y - y) ** 2 <= BOSS_PULSE_RADIUS ** 2:
+        _damage_player(BOSS_PULSE_DAMAGE)
+    _skill_rings.append({
+        "x": x,
+        "y": y,
+        "radius": BOSS_PULSE_RADIUS,
+        "remaining": 0.55,
+        "duration": 0.55,
+        "color": (174, 87, 190),
+    })
 
 
 def _current_spawn_interval():
@@ -340,6 +438,40 @@ def _damage_slime(slime, damage):
         _experience_orbs.append(ExperienceOrb(slime.x, slime.y))
 
 
+def _damage_enemy(enemy, damage):
+    if enemy is _boss:
+        _boss.health -= damage
+        if _boss.health <= 0:
+            _defeat_boss()
+    else:
+        _damage_slime(enemy, damage)
+
+
+def _defeat_boss():
+    global _boss
+
+    if _boss is None:
+        return
+    drop_x = _boss.x
+    drop_y = _boss.y
+    _recovery_items.append(RecoveryItem(drop_x, drop_y))
+    for _ in range(12):
+        _experience_orbs.append(ExperienceOrb(
+            drop_x + random.randint(-72, 72),
+            drop_y + random.randint(-72, 72),
+            value=3,
+        ))
+    _skill_rings.append({
+        "x": drop_x,
+        "y": drop_y,
+        "radius": 150,
+        "remaining": 0.8,
+        "duration": 0.8,
+        "color": (255, 216, 92),
+    })
+    _boss = None
+
+
 def _scaled_damage(base_damage):
     power_level = _player.ability_levels["attack_power"]
     return base_damage * (1 + power_level * 0.2)
@@ -358,15 +490,15 @@ def _fire_laser(targets, level):
             LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length)
         )
 
-        for slime in list(_slimes):
-            enemy_x = slime.x - _player.x
-            enemy_y = slime.y - _player.y
+        for enemy in list(_active_enemies()):
+            enemy_x = enemy.x - _player.x
+            enemy_y = enemy.y - _player.y
             along_beam = enemy_x * direction_x + enemy_y * direction_y
             across_beam = abs(enemy_x * direction_y - enemy_y * direction_x)
-            if slime not in damaged_slimes and 0 <= along_beam <= beam_length and across_beam <= 22:
+            if enemy not in damaged_slimes and 0 <= along_beam <= beam_length and across_beam <= 32:
                 damage = _scaled_damage(2.0 + (level - 1) * 1.15)
-                _damage_slime(slime, damage)
-                damaged_slimes.add(slime)
+                _damage_enemy(enemy, damage)
+                damaged_slimes.add(enemy)
 
 
 def _fire_axes(targets):
@@ -386,11 +518,11 @@ def _fire_axes(targets):
 
 def _explode_bomb(bomb):
     radius_squared = bomb.blast_radius * bomb.blast_radius
-    for slime in list(_slimes):
-        dx = slime.x - bomb.x
-        dy = slime.y - bomb.y
+    for enemy in list(_active_enemies()):
+        dx = enemy.x - bomb.x
+        dy = enemy.y - bomb.y
         if dx * dx + dy * dy <= radius_squared:
-            _damage_slime(slime, _scaled_damage(bomb.damage))
+            _damage_enemy(enemy, _scaled_damage(bomb.damage))
     _skill_rings.append({
         "x": bomb.x,
         "y": bomb.y,
@@ -430,11 +562,11 @@ def _fire_bombs(level):
 def _trigger_shockwave(level):
     radius = int(round((80 + level * 30) * 1.5))
     damage = _scaled_damage(1.0 + level * 0.8)
-    for slime in list(_slimes):
-        dx = slime.x - _player.x
-        dy = slime.y - _player.y
+    for enemy in list(_active_enemies()):
+        dx = enemy.x - _player.x
+        dy = enemy.y - _player.y
         if dx * dx + dy * dy <= radius * radius:
-            _damage_slime(slime, damage)
+            _damage_enemy(enemy, damage)
     _skill_rings.append({
         "x": _player.x,
         "y": _player.y,
@@ -460,14 +592,14 @@ def _update_shuriken(delta_time, level):
         angle = _elapsed * orbit_speed + math.tau * index / count
         shuriken_x = _player.x + math.cos(angle) * orbit_radius
         shuriken_y = _player.y + math.sin(angle) * orbit_radius
-        for slime in list(_slimes):
-            dx = slime.x - shuriken_x
-            dy = slime.y - shuriken_y
-            if dx * dx + dy * dy > 25 ** 2 or id(slime) in _shuriken_cooldowns:
+        for enemy in list(_active_enemies()):
+            dx = enemy.x - shuriken_x
+            dy = enemy.y - shuriken_y
+            if dx * dx + dy * dy > 25 ** 2 or id(enemy) in _shuriken_cooldowns:
                 continue
             damage = _scaled_damage(1.5 + level * 0.55)
-            _damage_slime(slime, damage)
-            _shuriken_cooldowns[id(slime)] = 0.55
+            _damage_enemy(enemy, damage)
+            _shuriken_cooldowns[id(enemy)] = 0.55
 
 
 def _update_ability_effects(delta_time):
@@ -546,6 +678,18 @@ def _update_experience_orbs(delta_time):
     _experience_orbs[:] = remaining_orbs
     if _level_up_pending and not _upgrade_choices:
         _roll_upgrade_choices()
+
+
+def _update_recovery_items(delta_time):
+    remaining_items = []
+    for item in _recovery_items:
+        item.update(delta_time)
+        distance_squared = (_player.x - item.x) ** 2 + (_player.y - item.y) ** 2
+        if distance_squared <= item.PICKUP_RADIUS ** 2:
+            _player.health = min(_player.max_health, _player.health + item.HEAL_AMOUNT)
+        else:
+            remaining_items.append(item)
+    _recovery_items[:] = remaining_items
 
 
 def _roll_upgrade_choices():
@@ -696,6 +840,19 @@ def _draw_hud(is_night):
         (147, 190, 130) if is_night else (234, 190, 89),
         background=(28, 42, 35),
     )
+    if _boss is not None:
+        boss_bar_width = 420
+        boss_bar_x = (SCREEN_WIDTH - boss_bar_width) // 2
+        pixel_ui.draw_text_center("슬라임 킹", SCREEN_WIDTH / 2, SCREEN_HEIGHT - 34, (255, 215, 104), scale=0.95)
+        pixel_ui.draw_bar(
+            boss_bar_x,
+            SCREEN_HEIGHT - 58,
+            boss_bar_width,
+            14,
+            _boss.health / _boss.MAX_HEALTH,
+            (205, 76, 110),
+            background=(45, 28, 40),
+        )
 
 
 def _draw_level_up():
@@ -823,7 +980,11 @@ def draw():
     _draw_background(is_night)
     for orb in _experience_orbs:
         orb.draw(_camera)
+    for item in _recovery_items:
+        item.draw(_camera)
     actors = [(slime.y, slime) for slime in _slimes]
+    if _boss is not None:
+        actors.append((_boss.y, _boss))
     actors.append((_player.y, _player))
     for _, actor in sorted(actors, key=lambda item: item[0]):
         actor.draw(_camera)
