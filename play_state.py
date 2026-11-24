@@ -408,14 +408,7 @@ def _update_boss(delta_time):
                 "triggered": False,
             })
         elif event == "world_summon":
-            for index in range(8):
-                angle = math.tau * index / 8
-                if index % 3 == 0:
-                    _slimes.append(Golem(event_x + math.cos(angle) * 150,
-                                         event_y + math.sin(angle) * 150))
-                else:
-                    _slimes.append(Bat(event_x + math.cos(angle) * 150,
-                                       event_y + math.sin(angle) * 150))
+            _summon_world_minions(event_x, event_y)
             _skill_rings.append({
                 "x": event_x,
                 "y": event_y,
@@ -1290,14 +1283,7 @@ def _apply_boss_pattern(event, event_x, event_y):
             "triggered": False,
         })
     elif event == "world_summon":
-        for index in range(8):
-            angle = math.tau * index / 8
-            if index % 3 == 0:
-                _slimes.append(Golem(event_x + math.cos(angle) * 150,
-                                     event_y + math.sin(angle) * 150))
-            else:
-                _slimes.append(Bat(event_x + math.cos(angle) * 150,
-                                   event_y + math.sin(angle) * 150))
+        _summon_world_minions(event_x, event_y)
         _skill_rings.append({
             "x": event_x,
             "y": event_y,
@@ -1308,6 +1294,19 @@ def _apply_boss_pattern(event, event_x, event_y):
         })
     elif event == "poison_phase":
         _world_poison_margin = min(430.0, _world_poison_margin + 90)
+
+
+def _summon_world_minions(x, y):
+    remaining_slots = MAX_SLIMES - len(_slimes)
+    summon_count = min(8, max(0, remaining_slots))
+    for index in range(summon_count):
+        angle = math.tau * index / 8
+        if index % 3 == 0:
+            _slimes.append(Golem(x + math.cos(angle) * 150,
+                                 y + math.sin(angle) * 150))
+        else:
+            _slimes.append(Bat(x + math.cos(angle) * 150,
+                               y + math.sin(angle) * 150))
 
 
 def _update_world_tree_patterns(delta_time):
