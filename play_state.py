@@ -130,6 +130,8 @@ def enter():
     _shuriken_image = None
     _boss = None
     _boss_spawned = False
+    _world_poison_margin = 0.0
+    _root_bursts = []
     _recovery_items = []
     _chests = [
         SupplyChest(
@@ -1063,6 +1065,48 @@ def _draw_level_up():
         )
 
 
+def _draw_poison_cloud():
+    if not isinstance(_boss, WorldTreeBoss):
+        return
+
+    margin = int(round(_world_poison_margin))
+    if margin <= 0:
+        return
+
+    left_bottom = _camera.world_to_screen(margin, margin)
+    right_top = _camera.world_to_screen(WORLD_WIDTH - margin, WORLD_HEIGHT - margin)
+    left_x = max(0, int(round(left_bottom[0])))
+    bottom_y = max(0, int(round(left_bottom[1])))
+    right_x = min(SCREEN_WIDTH, int(round(right_top[0])))
+    top_y = min(SCREEN_HEIGHT, int(round(right_top[1])))
+
+    if left_x > 0:
+        draw_rectangle(0, 0, left_x, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+    if right_x < SCREEN_WIDTH:
+        draw_rectangle(right_x, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+    if bottom_y > 0:
+        draw_rectangle(0, 0, SCREEN_WIDTH, bottom_y, 73, 55, 118, 165, filled=True)
+    if top_y < SCREEN_HEIGHT:
+        draw_rectangle(0, top_y, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+
+    for index in range(48):
+        angle = math.tau * index / 48 + _elapsed * (0.12 + (index % 3) * 0.025)
+        phase = math.sin(_elapsed * 2.4 + index * 0.71)
+        cloud_x = left_x + (right_x - left_x) * ((index * 37) % 100) / 100
+        cloud_y = bottom_y + (top_y - bottom_y) * ((index * 61) % 100) / 100
+        if index % 4 == 0:
+            cloud_x = left_x + math.cos(angle) * 28
+        elif index % 4 == 1:
+            cloud_x = right_x - math.cos(angle) * 28
+        elif index % 4 == 2:
+            cloud_y = bottom_y + math.sin(angle) * 28
+        else:
+            cloud_y = top_y - math.sin(angle) * 28
+        draw_circle(int(round(cloud_x)), int(round(cloud_y)),
+                    10 + int(round(5 * phase)),
+                    125, 92, 162, 115, True)
+
+
 def _draw_skill_effects():
     global _shuriken_image
 
@@ -1127,41 +1171,6 @@ def _draw_skill_effects():
         draw_circle(int(round(screen_x)), int(round(screen_y)), radius, *ring["color"], 220)
 
     if isinstance(_boss, WorldTreeBoss):
-        margin = int(round(_world_poison_margin))
-        if margin > 0:
-            left_bottom = _camera.world_to_screen(margin, margin)
-            right_top = _camera.world_to_screen(WORLD_WIDTH - margin, WORLD_HEIGHT - margin)
-            left_x = max(0, int(round(left_bottom[0])))
-            bottom_y = max(0, int(round(left_bottom[1])))
-            right_x = min(SCREEN_WIDTH, int(round(right_top[0])))
-            top_y = min(SCREEN_HEIGHT, int(round(right_top[1])))
-
-            if left_x > 0:
-                draw_rectangle(0, 0, left_x, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
-            if right_x < SCREEN_WIDTH:
-                draw_rectangle(right_x, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
-            if bottom_y > 0:
-                draw_rectangle(0, 0, SCREEN_WIDTH, bottom_y, 73, 55, 118, 165, filled=True)
-            if top_y < SCREEN_HEIGHT:
-                draw_rectangle(0, top_y, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
-
-            for index in range(48):
-                angle = math.tau * index / 48 + _elapsed * (0.12 + (index % 3) * 0.025)
-                phase = math.sin(_elapsed * 2.4 + index * 0.71)
-                cloud_x = left_x + (right_x - left_x) * ((index * 37) % 100) / 100
-                cloud_y = bottom_y + (top_y - bottom_y) * ((index * 61) % 100) / 100
-                if index % 4 == 0:
-                    cloud_x = left_x + math.cos(angle) * 28
-                elif index % 4 == 1:
-                    cloud_x = right_x - math.cos(angle) * 28
-                elif index % 4 == 2:
-                    cloud_y = bottom_y + math.sin(angle) * 28
-                else:
-                    cloud_y = top_y - math.sin(angle) * 28
-                draw_circle(int(round(cloud_x)), int(round(cloud_y)),
-                            10 + int(round(5 * phase)),
-                            125, 92, 162, 115, True)
-
         for burst in _root_bursts:
             screen_x, screen_y = _camera.world_to_screen(burst["x"], burst["y"])
             progress = 1 - burst["remaining"] / burst["duration"]
@@ -1191,6 +1200,7 @@ def _draw_game_over():
 def draw():
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     _draw_background(is_night)
+    _draw_poison_cloud()
     for orb in _experience_orbs:
         orb.draw(_camera)
     for chest in _chests:

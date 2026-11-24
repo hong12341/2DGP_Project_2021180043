@@ -165,7 +165,8 @@ class SupplyChest:
 
 
 class VampireBoss:
-    FRAME_SIZE = 96
+    FRAME_WIDTH = 128
+    FRAME_HEIGHT = 160
     FRAME_RATE = 6
     MAX_HEALTH = 480
     PATTERN_INTERVAL = 6.5
@@ -218,32 +219,32 @@ class VampireBoss:
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         if self.facing_left:
             self.image.clip_composite_draw(
-                frame * self.FRAME_SIZE,
+                frame * self.FRAME_WIDTH,
                 0,
-                self.FRAME_SIZE,
-                self.FRAME_SIZE,
+                self.FRAME_WIDTH,
+                self.FRAME_HEIGHT,
                 0,
                 "h",
                 screen_x,
                 screen_y,
-                192,
-                192,
+                224,
+                280,
             )
         else:
             self.image.clip_draw(
-                frame * self.FRAME_SIZE,
+                frame * self.FRAME_WIDTH,
                 0,
-                self.FRAME_SIZE,
-                self.FRAME_SIZE,
+                self.FRAME_WIDTH,
+                self.FRAME_HEIGHT,
                 screen_x,
                 screen_y,
-                192,
-                192,
+                224,
+                280,
             )
 
 
 class WorldTreeBoss:
-    FRAME_SIZE = 96
+    FRAME_SIZE = 160
     FRAME_RATE = 5
     MAX_HEALTH = 650
     PATTERN_INTERVAL = 7.0
@@ -291,8 +292,8 @@ class WorldTreeBoss:
             self.FRAME_SIZE,
             screen_x,
             screen_y,
-            int(224 * pulse),
-            int(224 * pulse),
+            int(320 * pulse),
+            int(320 * pulse),
         )
 
 
