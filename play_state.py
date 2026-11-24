@@ -1117,3 +1117,59 @@ def draw():
         _draw_game_over()
     elif _level_up_pending:
         _draw_level_up()
+
+
+def _spawn_vampire_bat_swarm(orientation):
+    if orientation == "horizontal":
+        safe_row = random.randint(2, 8)
+        for row in range(11):
+            if row == safe_row:
+                continue
+            y = 120 + row * 176
+            _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=220))
+    elif orientation == "vertical":
+        safe_column = random.randint(2, 8)
+        for column in range(11):
+            if column == safe_column:
+                continue
+            x = 120 + column * 176
+            _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=220))
+    else:
+        safe_row = random.randint(2, 8)
+        safe_column = random.randint(2, 8)
+        for row in range(11):
+            if row != safe_row:
+                y = 120 + row * 176
+                _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=190))
+        for column in range(11):
+            if column != safe_column:
+                x = 120 + column * 176
+                _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=190))
+
+
+def _apply_boss_pattern(event, event_x, event_y):
+    if event == "bat_swarm":
+        _spawn_vampire_bat_swarm(event_x)
+    elif event == "spiral_wave":
+        for index in range(16):
+            angle = math.tau * index / 16
+            _projectiles.append(BossBatProjectile(event_x, event_y,
+                                                  math.cos(angle), math.sin(angle), speed=150))
+    elif event == "teleport_slash":
+        _boss.x = event_x
+        _boss.y = event_y
+        dx = _player.x - _boss.x
+        dy = _player.y - _boss.y
+        distance = math.hypot(dx, dy) or 1
+        slash_x = _boss.x + dx / distance * 90
+        slash_y = _boss.y + dy / distance * 90
+        if math.hypot(_player.x - slash_x, _player.y - slash_y) < 105:
+            _damage_player(18)
+        _skill_rings.append({
+            "x": slash_x,
+            "y": slash_y,
+            "radius": 105,
+            "remaining": 0.45,
+            "duration": 0.45,
+            "color": (214, 73, 116),
+        })
