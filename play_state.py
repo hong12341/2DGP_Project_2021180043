@@ -18,12 +18,12 @@ from slime import Bat, Golem, Slime
 from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 
-MAX_SLIMES = 36
-SPAWN_INTERVAL = 0.575
-SPAWN_START_INTERVAL = SPAWN_INTERVAL * 2
-SPAWN_RAMP_SECONDS = 60.0
-SLIME_SEPARATION_RADIUS = 72.0
-SLIME_MIN_DISTANCE = 64.0
+MAX_SLIMES = 220
+SPAWN_INTERVAL = 0.22
+SPAWN_START_INTERVAL = 0.82
+SPAWN_RAMP_SECONDS = 90.0
+SLIME_SEPARATION_RADIUS = 56.0
+SLIME_MIN_DISTANCE = 38.0
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
@@ -232,7 +232,15 @@ def update(delta_time):
         _spawn_timer = min(_spawn_timer, spawn_interval)
     elif _spawn_timer >= spawn_interval:
         _spawn_timer -= spawn_interval
-        _spawn_slime(is_night)
+        batch_count = 1
+        if _elapsed >= 60:
+            batch_count = 3
+        elif _elapsed >= 30:
+            batch_count = 2
+        for _ in range(batch_count):
+            if len(_slimes) >= MAX_SLIMES:
+                break
+            _spawn_slime(is_night)
 
     laser_level = _player.ability_levels["laser"]
     attack_range = (
