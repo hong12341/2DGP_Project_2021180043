@@ -877,7 +877,7 @@ def _update_experience_orbs(delta_time):
 
 
 def _grant_experience(value):
-    global _level_up_pending
+    global _level_up_pending, _upgrade_choices
 
     experience_level = _player.ability_levels["experience_gain"]
     experience_multiplier = 1.0 + experience_level * 0.2
@@ -886,6 +886,8 @@ def _grant_experience(value):
         _player.experience -= _player.level * 5
         _player.level += 1
         _level_up_pending += 1
+    if _level_up_pending and not _upgrade_choices:
+        _roll_upgrade_choices()
 
 
 def _update_recovery_items(delta_time):
