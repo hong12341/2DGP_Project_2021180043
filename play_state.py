@@ -2,19 +2,19 @@ import math
 import random
 
 from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE
-from pico2d import SDLK_a, SDLK_d, SDLK_DOWN
-from pico2d import SDLK_LEFT, SDLK_RIGHT, SDLK_s, SDLK_UP, SDLK_w, SDL_KEYDOWN, SDL_KEYUP
+from pico2d import SDLK_a, SDLK_d
+from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
-from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest
+from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss
 import game_framework
-import pixel_ui
+
 import title_state
 from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, asset_path
 from experience import ExperienceOrb
 from player import Player
-from slime import Slime
+from slime import Bat, Golem, Slime
 from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
 
 
@@ -63,6 +63,7 @@ _skill_icons = {}
 _floor_details = []
 _boss = None
 _boss_spawned = False
+_stage = 1
 _recovery_items = []
 _chests = []
 
@@ -90,7 +91,7 @@ def enter():
     global _attack_timer, _damage_timer, _game_over
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
-    global _floor_details, _boss, _boss_spawned, _recovery_items, _chests
+    global _floor_details, _boss, _boss_spawned, _recovery_items, _chests, _stage
 
     random.seed(17)
     _player = Player()
@@ -185,7 +186,9 @@ def update(delta_time):
     _regenerate_player_health(delta_time)
     _camera.follow(_player.x, _player.y)
 
-    if not _boss_spawned and _player.level >= BOSS_LEVEL_REQUIREMENTS[0]:
+    if not _boss_spawned and ((_stage == 1 and _player.level >= BOSS_LEVEL_REQUIREMENTS[0]) or
+                              (_stage == 2 and _player.level >= BOSS_LEVEL_REQUIREMENTS[1]) or
+                              (_stage == 3 and _player.level >= BOSS_LEVEL_REQUIREMENTS[2])):
         _spawn_boss()
     _update_boss(delta_time)
     for chest in _chests:
@@ -327,11 +330,18 @@ def _spawn_boss():
     global _boss, _boss_spawned
 
     _boss_spawned = True
-    angle = random.random() * math.tau
-    spawn_distance = 420
-    spawn_x = max(120, min(WORLD_WIDTH - 120, _player.x + math.cos(angle) * spawn_distance))
-    spawn_y = max(120, min(WORLD_HEIGHT - 120, _player.y + math.sin(angle) * spawn_distance))
-    _boss = SlimeKing(spawn_x, spawn_y)
+    if _stage == 1:
+        angle = random.random() * math.tau
+        spawn_distance = 420
+        spawn_x = max(120, min(WORLD_WIDTH - 120, _player.x + math.cos(angle) * spawn_distance))
+        spawn_y = max(120, min(WORLD_HEIGHT - 120, _player.y + math.sin(angle) * spawn_distance))
+        _boss = SlimeKing(spawn_x, spawn_y)
+    elif _stage == 2:
+        spawn_x = random.randint(120, WORLD_WIDTH - 120)
+        spawn_y = random.randint(120, WORLD_HEIGHT - 120)
+        _boss = VampireBoss(spawn_x, spawn_y)
+    else:
+        _boss = WorldTreeBoss(WORLD_WIDTH / 2, WORLD_HEIGHT / 2)
 
 
 def _update_boss(delta_time):
@@ -354,8 +364,13 @@ def _update_boss(delta_time):
             _damage_boss_pulse(event_x, event_y)
 
     distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
-    if distance < 108 and not _boss.is_jumping:
-        _damage_player(16)
+    if distance < 108 and not getattr(_boss, "is_jumping", False):
+        if isinstance(_boss, WorldTreeBoss):
+            _damage_player(12)
+        elif isinstance(_boss, VampireBoss):
+            _damage_player(14)
+        else:
+            _damage_player(16)
 
 
 def _damage_boss_landing(x, y):
@@ -493,7 +508,7 @@ def _damage_chest(chest, damage):
 
 
 def _defeat_boss():
-    global _boss
+    global _boss, _stage, _boss_spawned
 
     if _boss is None:
         return
@@ -515,6 +530,13 @@ def _defeat_boss():
         "color": (255, 216, 92),
     })
     _boss = None
+
+    if _stage < 3:
+        _stage += 1
+        _boss_spawned = False
+        _slimes = []
+        _spawn_timer = 0.0
+        _spawn_boss()
 
 
 def _scaled_damage(base_damage):
@@ -815,9 +837,27 @@ def _spawn_slime(is_night):
         x = max(1, int(view_left - 12))
         y = random.randint(int(view_bottom), int(view_top))
 
-    red = is_night and random.random() < 0.35
-    filename = "slime_red.png" if red else "slime_green.png"
-    _slimes.append(Slime(filename, x, y, speed=82 if red else 60, health=4 if red else 3))
+    roll = random.random()
+    if _stage == 1:
+        red = is_night and roll < 0.35
+        _slimes.append(Slime("slime_red.png" if red else "slime_green.png", x, y,
+                             speed=82 if red else 60, health=4 if red else 3))
+    elif _stage == 2:
+        if roll < 0.65:
+            _slimes.append(Slime("slime_red.png" if is_night and roll < 0.25 else "slime_green.png",
+                                 x, y, speed=82 if is_night and roll < 0.25 else 62,
+                                 health=4 if is_night and roll < 0.25 else 3))
+        else:
+            _slimes.append(Bat(x, y))
+    else:
+        if roll < 0.45:
+            _slimes.append(Slime("slime_red.png" if is_night and roll < 0.15 else "slime_green.png",
+                                 x, y, speed=84 if is_night and roll < 0.15 else 64,
+                                 health=4 if is_night and roll < 0.15 else 3))
+        elif roll < 0.78:
+            _slimes.append(Bat(x, y))
+        else:
+            _slimes.append(Golem(x, y))
 
 
 def _draw_background(is_night):
@@ -898,7 +938,8 @@ def _draw_hud(is_night):
     if _boss is not None:
         boss_bar_width = 420
         boss_bar_x = (SCREEN_WIDTH - boss_bar_width) // 2
-        pixel_ui.draw_text_center("슬라임킹", SCREEN_WIDTH / 2, SCREEN_HEIGHT - 34, (255, 215, 104), scale=0.95)
+        boss_name = "슬라임킹" if isinstance(_boss, SlimeKing) else ("뱀파이어" if isinstance(_boss, VampireBoss) else "세계수")
+        pixel_ui.draw_text_center(boss_name, SCREEN_WIDTH / 2, SCREEN_HEIGHT - 34, (255, 215, 104), scale=0.95)
         pixel_ui.draw_bar(
             boss_bar_x,
             SCREEN_HEIGHT - 58,
@@ -908,6 +949,7 @@ def _draw_hud(is_night):
             (205, 76, 110),
             background=(45, 28, 40),
         )
+    pixel_ui.draw_text(f"{_stage} 스테이지", 28, SCREEN_HEIGHT - 108, (255, 227, 120), scale=0.9)
 
 
 def _draw_level_up():

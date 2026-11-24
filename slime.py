@@ -69,3 +69,13 @@ class Slime:
                 self.FRAME_SIZE,
                 self.FRAME_SIZE,
             )
+
+
+class Bat(Slime):
+    def __init__(self, x, y, speed=74, health=3):
+        super().__init__("bat_sheet.png", x, y, speed=speed, health=health)
+
+
+class Golem(Slime):
+    def __init__(self, x, y, speed=48, health=8):
+        super().__init__("golem_sheet.png", x, y, speed=speed, health=health)

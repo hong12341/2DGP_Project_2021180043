@@ -161,3 +161,89 @@ class SupplyChest:
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         bob = math.sin(self.animation_time * 4.0) * 2
         self.IMAGE.draw(screen_x, screen_y + bob, 58, 52)
+
+
+class VampireBoss:
+    FRAME_SIZE = 96
+    FRAME_RATE = 6
+    MAX_HEALTH = 480
+
+    def __init__(self, x, y):
+        self.image = load_image(asset_path("vampire_boss_sheet.png"))
+        self.x = x
+        self.y = y
+        self.health = self.MAX_HEALTH
+        self.animation_time = 0.0
+        self.facing_left = False
+
+    def update(self, delta_time, target_x, target_y):
+        self.animation_time += delta_time
+        dx = target_x - self.x
+        dy = target_y - self.y
+        distance = math.hypot(dx, dy)
+        if distance > 1:
+            self.x += dx / distance * 30 * delta_time
+            self.y += dy / distance * 30 * delta_time
+            self.facing_left = dx < 0
+        return []
+
+    def draw(self, camera):
+        frame = int(self.animation_time * self.FRAME_RATE) % 4
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        if self.facing_left:
+            self.image.clip_composite_draw(
+                frame * self.FRAME_SIZE,
+                0,
+                self.FRAME_SIZE,
+                self.FRAME_SIZE,
+                0,
+                "h",
+                screen_x,
+                screen_y,
+                192,
+                192,
+            )
+        else:
+            self.image.clip_draw(
+                frame * self.FRAME_SIZE,
+                0,
+                self.FRAME_SIZE,
+                self.FRAME_SIZE,
+                screen_x,
+                screen_y,
+                192,
+                192,
+            )
+
+
+class WorldTreeBoss:
+    FRAME_SIZE = 96
+    FRAME_RATE = 5
+    MAX_HEALTH = 650
+
+    def __init__(self, x, y):
+        self.image = load_image(asset_path("world_tree_boss_sheet.png"))
+        self.x = x
+        self.y = y
+        self.health = self.MAX_HEALTH
+        self.animation_time = 0.0
+        self.facing_left = False
+
+    def update(self, delta_time, target_x, target_y):
+        self.animation_time += delta_time
+        return []
+
+    def draw(self, camera):
+        frame = int(self.animation_time * self.FRAME_RATE) % 4
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        pulse = 1.0 + math.sin(self.animation_time * 3.0) * 0.018
+        self.image.clip_draw(
+            frame * self.FRAME_SIZE,
+            0,
+            self.FRAME_SIZE,
+            self.FRAME_SIZE,
+            screen_x,
+            screen_y,
+            int(224 * pulse),
+            int(224 * pulse),
+        )

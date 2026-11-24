@@ -1,4 +1,3 @@
-from pico2d import SDLK_DOWN, SDLK_LEFT, SDLK_RIGHT, SDLK_UP
 from pico2d import SDLK_a, SDLK_d, SDLK_s, SDLK_w, load_image
 
 from game_config import WORLD_HEIGHT, WORLD_WIDTH, asset_path
@@ -44,10 +43,10 @@ class Player:
         self.attack_interval = 0.62
 
     def update(self, delta_time, pressed_keys):
-        horizontal = int(SDLK_d in pressed_keys or SDLK_RIGHT in pressed_keys)
-        horizontal -= int(SDLK_a in pressed_keys or SDLK_LEFT in pressed_keys)
-        vertical = int(SDLK_w in pressed_keys or SDLK_UP in pressed_keys)
-        vertical -= int(SDLK_s in pressed_keys or SDLK_DOWN in pressed_keys)
+        horizontal = int(SDLK_d in pressed_keys)
+        horizontal -= int(SDLK_a in pressed_keys)
+        vertical = int(SDLK_w in pressed_keys)
+        vertical -= int(SDLK_s in pressed_keys)
 
         self.is_moving = bool(horizontal or vertical)
         if self.is_moving:
