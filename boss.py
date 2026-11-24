@@ -246,6 +246,7 @@ class WorldTreeBoss:
     FRAME_SIZE = 96
     FRAME_RATE = 5
     MAX_HEALTH = 650
+    PATTERN_INTERVAL = 7.0
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("world_tree_boss_sheet.png"))
@@ -254,10 +255,30 @@ class WorldTreeBoss:
         self.health = self.MAX_HEALTH
         self.animation_time = 0.0
         self.facing_left = False
+        self.pattern_timer = 4.0
+        self.pattern_index = 0
+        self.motion_state = "idle"
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
-        return []
+        events = []
+        self.pattern_timer -= delta_time
+        if self.pattern_timer <= 0:
+            self.pattern_timer = self.PATTERN_INTERVAL
+            pattern = self.pattern_index % 3
+            if pattern == 0:
+                events.append(("root_burst", target_x, target_y))
+                self.motion_state = "root_burst"
+            elif pattern == 1:
+                events.append(("world_summon", self.x, self.y))
+                self.motion_state = "summon"
+            else:
+                events.append(("poison_phase", self.x, self.y))
+                self.motion_state = "poison"
+            self.pattern_index += 1
+        elif self.pattern_timer < self.PATTERN_INTERVAL - 1.0:
+            self.motion_state = "idle"
+        return events
 
     def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4

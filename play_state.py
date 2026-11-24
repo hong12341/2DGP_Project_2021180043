@@ -66,6 +66,8 @@ _boss_spawned = False
 _stage = 1
 _recovery_items = []
 _chests = []
+_root_bursts = []
+_world_poison_margin = 0.0
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
@@ -92,6 +94,7 @@ def enter():
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details, _boss, _boss_spawned, _recovery_items, _chests, _stage
+    global _root_bursts, _world_poison_margin
 
     random.seed(17)
     _player = Player()
@@ -191,6 +194,7 @@ def update(delta_time):
                               (_stage == 3 and _player.level >= BOSS_LEVEL_REQUIREMENTS[2])):
         _spawn_boss()
     _update_boss(delta_time)
+    _update_world_tree_patterns(delta_time)
     for chest in _chests:
         chest.update(delta_time)
 
@@ -381,6 +385,34 @@ def _update_boss(delta_time):
             _damage_boss_pulse(event_x, event_y)
         elif event == "bat_swarm" or event == "spiral_wave" or event == "teleport_slash":
             _apply_boss_pattern(event, event_x, event_y)
+        elif event == "root_burst":
+            _root_bursts.append({
+                "x": event_x,
+                "y": event_y,
+                "radius": 125,
+                "remaining": 0.9,
+                "duration": 0.9,
+                "triggered": False,
+            })
+        elif event == "world_summon":
+            for index in range(8):
+                angle = math.tau * index / 8
+                if index % 3 == 0:
+                    _slimes.append(Golem(event_x + math.cos(angle) * 150,
+                                         event_y + math.sin(angle) * 150))
+                else:
+                    _slimes.append(Bat(event_x + math.cos(angle) * 150,
+                                       event_y + math.sin(angle) * 150))
+            _skill_rings.append({
+                "x": event_x,
+                "y": event_y,
+                "radius": 150,
+                "remaining": 0.8,
+                "duration": 0.8,
+                "color": (125, 208, 98),
+            })
+        elif event == "poison_phase":
+            _world_poison_margin = min(430.0, _world_poison_margin + 90)
 
     distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
     if distance < 108 and not getattr(_boss, "is_jumping", False):
@@ -650,7 +682,7 @@ def _trigger_shockwave(level):
     damage = _scaled_damage(1.0 + level * 0.8)
     for enemy in list(_active_enemies()):
         dx = enemy.x - _player.x
-        dy = enemy.y - _player.y
+        dy = _player.y - enemy.y
         if dx * dx + dy * dy <= radius * radius:
             _damage_enemy(enemy, damage)
     _skill_rings.append({
@@ -1081,6 +1113,58 @@ def _draw_skill_effects():
         screen_x, screen_y = _camera.world_to_screen(ring["x"], ring["y"])
         draw_circle(int(round(screen_x)), int(round(screen_y)), radius, *ring["color"], 220)
 
+    if isinstance(_boss, WorldTreeBoss):
+        margin = int(round(_world_poison_margin))
+        if margin > 0:
+            left_bottom = _camera.world_to_screen(margin, margin)
+            right_top = _camera.world_to_screen(WORLD_WIDTH - margin, WORLD_HEIGHT - margin)
+            left_x = max(0, int(round(left_bottom[0])))
+            bottom_y = max(0, int(round(left_bottom[1])))
+            right_x = min(SCREEN_WIDTH, int(round(right_top[0])))
+            top_y = min(SCREEN_HEIGHT, int(round(right_top[1])))
+
+            if left_x > 0:
+                draw_rectangle(0, 0, left_x, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+            if right_x < SCREEN_WIDTH:
+                draw_rectangle(right_x, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+            if bottom_y > 0:
+                draw_rectangle(0, 0, SCREEN_WIDTH, bottom_y, 73, 55, 118, 165, filled=True)
+            if top_y < SCREEN_HEIGHT:
+                draw_rectangle(0, top_y, SCREEN_WIDTH, SCREEN_HEIGHT, 73, 55, 118, 165, filled=True)
+
+            for index in range(48):
+                angle = math.tau * index / 48 + _elapsed * (0.12 + (index % 3) * 0.025)
+                phase = math.sin(_elapsed * 2.4 + index * 0.71)
+                cloud_x = left_x + (right_x - left_x) * ((index * 37) % 100) / 100
+                cloud_y = bottom_y + (top_y - bottom_y) * ((index * 61) % 100) / 100
+                if index % 4 == 0:
+                    cloud_x = left_x + math.cos(angle) * 28
+                elif index % 4 == 1:
+                    cloud_x = right_x - math.cos(angle) * 28
+                elif index % 4 == 2:
+                    cloud_y = bottom_y + math.sin(angle) * 28
+                else:
+                    cloud_y = top_y - math.sin(angle) * 28
+                draw_circle(int(round(cloud_x)), int(round(cloud_y)),
+                            10 + int(round(5 * phase)),
+                            125, 92, 162, 115, True)
+
+        for burst in _root_bursts:
+            screen_x, screen_y = _camera.world_to_screen(burst["x"], burst["y"])
+            progress = 1 - burst["remaining"] / burst["duration"]
+            if burst["triggered"]:
+                pulse = max(0.0, min(1.0, burst["remaining"] / 0.32))
+                for index in range(10):
+                    angle = math.tau * index / 10
+                    branch_x = screen_x + math.cos(angle) * 40 * (1 - pulse)
+                    branch_y = screen_y + math.sin(angle) * 40 * (1 - pulse)
+                    draw_circle(int(round(branch_x)), int(round(branch_y)),
+                                int(round(12 * pulse)), 98, 62, 42, 220, True)
+            else:
+                radius = int(round(burst["radius"] * progress))
+                draw_circle(int(round(screen_x)), int(round(screen_y)),
+                            max(8, radius), 127, 190, 91, 120, True)
+
 
 def _draw_game_over():
     draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 185, filled=True)
@@ -1173,3 +1257,58 @@ def _apply_boss_pattern(event, event_x, event_y):
             "duration": 0.45,
             "color": (214, 73, 116),
         })
+    elif event == "root_burst":
+        _root_bursts.append({
+            "x": event_x,
+            "y": event_y,
+            "radius": 125,
+            "remaining": 0.9,
+            "duration": 0.9,
+            "triggered": False,
+        })
+    elif event == "world_summon":
+        for index in range(8):
+            angle = math.tau * index / 8
+            if index % 3 == 0:
+                _slimes.append(Golem(event_x + math.cos(angle) * 150,
+                                     event_y + math.sin(angle) * 150))
+            else:
+                _slimes.append(Bat(event_x + math.cos(angle) * 150,
+                                   event_y + math.sin(angle) * 150))
+        _skill_rings.append({
+            "x": event_x,
+            "y": event_y,
+            "radius": 150,
+            "remaining": 0.8,
+            "duration": 0.8,
+            "color": (125, 208, 98),
+        })
+    elif event == "poison_phase":
+        _world_poison_margin = min(430.0, _world_poison_margin + 90)
+
+
+def _update_world_tree_patterns(delta_time):
+    global _world_poison_margin
+
+    if isinstance(_boss, WorldTreeBoss):
+        health_ratio = max(0.0, _boss.health / _boss.MAX_HEALTH)
+        target_margin = min(430.0, (1.0 - health_ratio) * 170.0 + _elapsed * 0.30)
+        _world_poison_margin = min(target_margin, 430.0)
+
+        if (_player.x < _world_poison_margin or
+            _player.x > WORLD_WIDTH - _world_poison_margin or
+            _player.y < _world_poison_margin or
+            _player.y > WORLD_HEIGHT - _world_poison_margin):
+            _damage_player(14)
+
+    surviving_bursts = []
+    for burst in _root_bursts:
+        burst["remaining"] -= delta_time
+        if burst["remaining"] <= 0 and not burst["triggered"]:
+            burst["triggered"] = True
+            if math.hypot(_player.x - burst["x"], _player.y - burst["y"]) < burst["radius"]:
+                _damage_player(22)
+            burst["remaining"] = 0.32
+        if burst["remaining"] > 0:
+            surviving_bursts.append(burst)
+    _root_bursts[:] = surviving_bursts
