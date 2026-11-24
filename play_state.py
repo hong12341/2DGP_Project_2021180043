@@ -275,7 +275,7 @@ def update(delta_time):
 
     laser_level = _player.ability_levels["laser"]
     attack_range = (
-        LASER_BASE_RANGE + laser_level * LASER_RANGE_PER_LEVEL
+        _laser_range(laser_level)
         if laser_level
         else _player.attack_range
     )
@@ -679,8 +679,12 @@ def _scaled_damage(base_damage):
     return base_damage * (1 + power_level * 0.2)
 
 
+def _laser_range(level):
+    return int((LASER_BASE_RANGE + level * LASER_RANGE_PER_LEVEL) * 2 / 3)
+
+
 def _fire_laser(targets, level):
-    beam_length = LASER_BASE_RANGE + level * LASER_RANGE_PER_LEVEL
+    beam_length = _laser_range(level)
     damaged_slimes = set()
     for target in targets[:level]:
         dx = target.x - _player.x
@@ -1260,7 +1264,25 @@ def _draw_skill_effects():
         if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
             boss_x, boss_y = _camera.world_to_screen(boss_actor.x, boss_actor.y)
             player_x, player_y = _camera.world_to_screen(_player.x, _player.y)
-            draw_line(int(boss_x), int(boss_y), int(player_x), int(player_y), 220, 48, 67)
+            delta_x = player_x - boss_x
+            delta_y = player_y - boss_y
+            distance = math.hypot(delta_x, delta_y) or 1
+            perpendicular_x = -delta_y / distance
+            perpendicular_y = delta_x / distance
+            for offset in range(-4, 5):
+                if offset == 0:
+                    color = (255, 190, 190)
+                elif abs(offset) <= 2:
+                    color = (238, 45, 70)
+                else:
+                    color = (128, 18, 38)
+                draw_line(
+                    int(boss_x + perpendicular_x * offset),
+                    int(boss_y + perpendicular_y * offset),
+                    int(player_x + perpendicular_x * offset),
+                    int(player_y + perpendicular_y * offset),
+                    *color,
+                )
 
     if isinstance(_boss, WorldTreeBoss):
         for burst in _root_bursts:
