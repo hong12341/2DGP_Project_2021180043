@@ -136,6 +136,7 @@ def enter():
     _boss = None
     _boss_clone = None
     _boss_spawned = False
+    _stage = 1
     _world_poison_margin = 0.0
     _root_bursts = []
     _recovery_items = []
@@ -378,7 +379,7 @@ def _enemy_hit_radius(enemy):
         return 72
     if isinstance(enemy, SupplyChest):
         return enemy.HIT_RADIUS
-    return 32
+    return getattr(enemy, "draw_size", 64) / 2
 
 
 def _spawn_boss():
@@ -476,7 +477,7 @@ def _update_boss_actor(boss_actor, delta_time):
                 "color": (125, 208, 98),
             })
         elif event == "poison_phase":
-            _world_poison_margin = min(430.0, _world_poison_margin + 90)
+            _world_poison_margin = min(430.0, _world_poison_margin + 180)
 
     if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
         boss_actor.drain_remaining = max(0.0, boss_actor.drain_remaining - delta_time)
@@ -953,6 +954,9 @@ def _select_upgrade(index):
 
 
 def _spawn_slime(is_night):
+    if _stage < 1 or _stage > 3:
+        return
+
     view_left = _camera.x
     view_bottom = _camera.y
     view_right = view_left + SCREEN_WIDTH
@@ -991,7 +995,7 @@ def _spawn_slime(is_night):
         elif roll < 0.78:
             _slimes.append(Bat(x, y, speed=315, health=3))
         else:
-            _slimes.append(Golem(x, y, health=18))
+            _slimes.append(Golem(x, y, health=48))
 
 
 def _draw_background(is_night):
@@ -1374,18 +1378,18 @@ def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
 
 def _summon_world_minions(x, y):
     remaining_slots = MAX_SLIMES - len(_slimes)
-    summon_count = min(8, max(0, remaining_slots))
+    summon_count = min(8, max(0, remaining_slots)) if _stage in (2, 3) else 0
     for index in range(summon_count):
         angle = math.tau * index / 8
-        if index % 3 == 0:
+        if _stage >= 3 and index % 3 == 0:
             _slimes.append(Golem(x + math.cos(angle) * 150,
-                                                                 y + math.sin(angle) * 150,
-                                                                 health=18 if _stage == 3 else 12))
+                                 y + math.sin(angle) * 150,
+                                 health=48))
         else:
             _slimes.append(Bat(x + math.cos(angle) * 150,
-                                                             y + math.sin(angle) * 150,
-                                                             speed=315 if _stage == 3 else 105,
-                                                             health=3 if _stage == 3 else 2))
+                               y + math.sin(angle) * 150,
+                               speed=315 if _stage >= 3 else 105,
+                               health=3 if _stage >= 3 else 2))
 
 
 def _update_world_tree_patterns(delta_time):
@@ -1393,7 +1397,7 @@ def _update_world_tree_patterns(delta_time):
 
     if isinstance(_boss, WorldTreeBoss):
         health_ratio = max(0.0, _boss.health / _boss.MAX_HEALTH)
-        target_margin = min(430.0, (1.0 - health_ratio) * 170.0 + _elapsed * 0.42)
+        target_margin = min(430.0, (1.0 - health_ratio) * 340.0 + _elapsed * 0.84)
         _world_poison_margin = min(target_margin, 430.0)
 
         if (_player.x < _world_poison_margin or
