@@ -1,7 +1,7 @@
 import math
 import random
 
-from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE
+from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE, SDLK_v
 from pico2d import SDLK_a, SDLK_d
 from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
@@ -69,6 +69,7 @@ _recovery_items = []
 _chests = []
 _root_bursts = []
 _world_poison_margin = 0.0
+_invincible = False
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
@@ -96,6 +97,7 @@ def enter():
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details, _boss, _boss_spawned, _recovery_items, _chests, _stage
     global _root_bursts, _world_poison_margin
+    global _invincible
 
     random.seed(17)
     _player = Player()
@@ -118,6 +120,7 @@ def enter():
     _attack_timer = 0.0
     _damage_timer = 0.0
     _game_over = False
+    _invincible = False
     _level_up_pending = 0
     _upgrade_choices = []
     _bomb_timer = 0.0
@@ -160,11 +163,14 @@ def exit():
 
 
 def handle_events(event):
-    global _game_over
+    global _game_over, _invincible
 
     if event.type == SDL_KEYDOWN:
+        was_pressed = event.key in _pressed_keys
         _pressed_keys.add(event.key)
-        if event.key == SDLK_ESCAPE:
+        if event.key == SDLK_v and not was_pressed:
+            _invincible = not _invincible
+        elif event.key == SDLK_ESCAPE:
             game_framework.change_state(title_state)
         elif _game_over and event.key in (SDLK_RETURN, SDLK_SPACE):
             enter()
@@ -324,7 +330,7 @@ def _regenerate_player_health(delta_time):
 def _damage_player(amount):
     global _damage_timer, _game_over
 
-    if _damage_timer > 0 or _game_over:
+    if _invincible or _damage_timer > 0 or _game_over:
         return
     _player.health = max(0, _player.health - amount)
     _damage_timer = 0.55
@@ -1002,6 +1008,8 @@ def _draw_hud(is_night):
             background=(45, 28, 40),
         )
     pixel_ui.draw_text(f"{_stage} 스테이지", 28, SCREEN_HEIGHT - 108, (255, 227, 120), scale=0.9)
+    if _invincible:
+        pixel_ui.draw_text("무적 ON", SCREEN_WIDTH - 280, SCREEN_HEIGHT - 42, (126, 230, 166), scale=0.85)
 
 
 def _draw_level_up():
