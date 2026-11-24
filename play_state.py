@@ -384,6 +384,8 @@ def _spawn_boss():
 
 
 def _update_boss(delta_time):
+    global _world_poison_margin
+
     if _boss is None:
         return
 
@@ -1253,6 +1255,8 @@ def _spawn_vampire_bat_swarm(orientation):
 
 
 def _apply_boss_pattern(event, event_x, event_y):
+    global _world_poison_margin
+
     if event == "bat_swarm":
         _spawn_vampire_bat_swarm(event_x)
     elif event == "spiral_wave":
