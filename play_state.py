@@ -7,7 +7,7 @@ from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
-from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
+from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
 import game_framework
 import pixel_ui
 
@@ -53,6 +53,8 @@ _spawn_timer = 0.0
 _attack_timer = 0.0
 _damage_timer = 0.0
 _game_over = False
+_game_clear = False
+_clear_timer = 0.0
 _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
@@ -63,6 +65,7 @@ _shuriken_image = None
 _skill_icons = {}
 _floor_details = []
 _boss = None
+_boss_clone = None
 _boss_spawned = False
 _stage = 1
 _recovery_items = []
@@ -92,10 +95,10 @@ def enter():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
     global _elapsed, _spawn_timer
-    global _attack_timer, _damage_timer, _game_over
+    global _attack_timer, _damage_timer, _game_over, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _shuriken_cooldowns, _shuriken_image
-    global _floor_details, _boss, _boss_spawned, _recovery_items, _chests, _stage
+    global _floor_details, _boss, _boss_clone, _boss_spawned, _recovery_items, _chests, _stage
     global _root_bursts, _world_poison_margin
     global _invincible
 
@@ -120,6 +123,8 @@ def enter():
     _attack_timer = 0.0
     _damage_timer = 0.0
     _game_over = False
+    _game_clear = False
+    _clear_timer = 0.0
     _invincible = False
     _level_up_pending = 0
     _upgrade_choices = []
@@ -129,6 +134,7 @@ def enter():
     _shuriken_cooldowns = {}
     _shuriken_image = None
     _boss = None
+    _boss_clone = None
     _boss_spawned = False
     _world_poison_margin = 0.0
     _root_bursts = []
@@ -190,7 +196,13 @@ def handle_events(event):
 
 def update(delta_time):
     global _elapsed, _spawn_timer, _attack_timer, _damage_timer
-    global _game_over
+    global _game_over, _game_clear, _clear_timer
+
+    if _game_clear:
+        _clear_timer -= delta_time
+        if _clear_timer <= 0:
+            game_framework.change_state(title_state)
+        return
 
     if _game_over or _level_up_pending:
         return
@@ -274,8 +286,10 @@ def update(delta_time):
         chest for chest in _chests
         if (chest.x - _player.x) ** 2 + (chest.y - _player.y) ** 2 <= attack_range ** 2
     )
-    if _boss is not None and (_boss.x - _player.x) ** 2 + (_boss.y - _player.y) ** 2 <= attack_range ** 2:
-        targets.append(_boss)
+    for boss_actor in (_boss, _boss_clone):
+        if (boss_actor is not None
+                and (boss_actor.x - _player.x) ** 2 + (boss_actor.y - _player.y) ** 2 <= attack_range ** 2):
+            targets.append(boss_actor)
     attack_speed_level = _player.ability_levels["attack_speed"]
     attack_speed_multiplier = max(0.5, 1.0 - attack_speed_level * 0.1)
     attack_interval = _player.attack_interval * attack_speed_multiplier
@@ -295,11 +309,11 @@ def update(delta_time):
 def _update_projectiles(delta_time):
     surviving_projectiles = []
     for projectile in _projectiles:
-        if isinstance(projectile, BossBatProjectile):
+        if isinstance(projectile, (BossBatProjectile, BloodProjectile)):
             still_active = projectile.update(delta_time)
             if still_active:
                 if math.hypot(_player.x - projectile.x, _player.y - projectile.y) < 42:
-                    _damage_player(10)
+                    _damage_player(projectile.DAMAGE)
                     still_active = False
             if still_active:
                 surviving_projectiles.append(projectile)
@@ -353,12 +367,14 @@ def _active_enemies():
     enemies = list(_slimes)
     if _boss is not None:
         enemies.append(_boss)
+    if _boss_clone is not None:
+        enemies.append(_boss_clone)
     enemies.extend(_chests)
     return enemies
 
 
 def _enemy_hit_radius(enemy):
-    if enemy is _boss:
+    if enemy is _boss or enemy is _boss_clone:
         return 72
     if isinstance(enemy, SupplyChest):
         return enemy.HIT_RADIUS
@@ -366,9 +382,10 @@ def _enemy_hit_radius(enemy):
 
 
 def _spawn_boss():
-    global _boss, _boss_spawned
+    global _boss, _boss_clone, _boss_spawned
 
     _boss_spawned = True
+    _boss_clone = None
     if _stage == 1:
         angle = random.random() * math.tau
         spawn_distance = 420
@@ -383,13 +400,44 @@ def _spawn_boss():
         _boss = WorldTreeBoss(WORLD_WIDTH / 2, WORLD_HEIGHT / 2)
 
 
+def _split_vampire_if_needed():
+    global _boss_clone
+
+    if (not isinstance(_boss, VampireBoss) or _boss_clone is not None
+            or _boss.split_triggered or _boss.health > _boss.MAX_HEALTH * 0.5):
+        return
+
+    _boss.split_triggered = True
+    clone_x = _boss.x + 280
+    if clone_x > WORLD_WIDTH - 120:
+        clone_x = _boss.x - 280
+    _boss_clone = VampireBoss(clone_x, _boss.y)
+    _boss_clone.health = max(_boss.health, _boss.MAX_HEALTH * 0.5)
+    _boss_clone.animation_time = _boss.animation_time
+    _boss_clone.pattern_timer = _boss.pattern_timer
+    _boss_clone.pattern_index = _boss.pattern_index
+    _boss_clone.split_triggered = True
+
+
 def _update_boss(delta_time):
     global _world_poison_margin
 
     if _boss is None:
         return
 
-    for event, event_x, event_y in _boss.update(delta_time, _player.x, _player.y):
+    _split_vampire_if_needed()
+
+    bosses = [_boss]
+    if _boss_clone is not None:
+        bosses.append(_boss_clone)
+    for boss_actor in bosses:
+        _update_boss_actor(boss_actor, delta_time)
+
+
+def _update_boss_actor(boss_actor, delta_time):
+    global _world_poison_margin
+
+    for event, event_x, event_y in boss_actor.update(delta_time, _player.x, _player.y):
         if event == "jump_start":
             _skill_rings.append({
                 "x": event_x,
@@ -403,8 +451,11 @@ def _update_boss(delta_time):
             _damage_boss_landing(event_x, event_y)
         elif event == "pulse":
             _damage_boss_pulse(event_x, event_y)
-        elif event == "bat_swarm" or event == "spiral_wave" or event == "teleport_slash":
-            _apply_boss_pattern(event, event_x, event_y)
+        elif event in ("bat_swarm", "blood_barrage"):
+            _apply_boss_pattern(event, event_x, event_y, boss_actor)
+        elif event == "blood_drain":
+            boss_actor.drain_remaining = 3.0
+            boss_actor.drain_tick = 0.0
         elif event == "root_burst":
             _root_bursts.append({
                 "x": event_x,
@@ -427,11 +478,20 @@ def _update_boss(delta_time):
         elif event == "poison_phase":
             _world_poison_margin = min(430.0, _world_poison_margin + 90)
 
-    distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
-    if distance < 108 and not getattr(_boss, "is_jumping", False):
-        if isinstance(_boss, WorldTreeBoss):
+    if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
+        boss_actor.drain_remaining = max(0.0, boss_actor.drain_remaining - delta_time)
+        boss_actor.drain_tick -= delta_time
+        if boss_actor.drain_tick <= 0:
+            boss_actor.drain_tick = 0.5
+            if math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y) <= 700:
+                _damage_player(5)
+                boss_actor.health = min(boss_actor.MAX_HEALTH, boss_actor.health + 8)
+
+    distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
+    if distance < 108 and not getattr(boss_actor, "is_jumping", False):
+        if isinstance(boss_actor, WorldTreeBoss):
             _damage_player(12)
-        elif isinstance(_boss, VampireBoss):
+        elif isinstance(boss_actor, VampireBoss):
             _damage_player(14)
         else:
             _damage_player(16)
@@ -539,10 +599,12 @@ def _damage_slime(slime, damage):
 
 
 def _damage_enemy(enemy, damage):
-    if enemy is _boss:
-        _boss.health -= damage
-        if _boss.health <= 0:
-            _defeat_boss()
+    if enemy is _boss or enemy is _boss_clone:
+        enemy.health -= damage
+        if enemy is _boss:
+            _split_vampire_if_needed()
+        if enemy.health <= 0:
+            _defeat_boss(enemy)
     elif isinstance(enemy, SupplyChest):
         _damage_chest(enemy, damage)
     else:
@@ -571,13 +633,18 @@ def _damage_chest(chest, damage):
     })
 
 
-def _defeat_boss():
-    global _boss, _stage, _boss_spawned
+def _defeat_boss(defeated_boss):
+    global _boss, _boss_clone, _stage, _boss_spawned, _game_clear, _clear_timer
 
-    if _boss is None:
+    if defeated_boss is _boss_clone:
+        _boss_clone = None
+    elif defeated_boss is _boss:
+        _boss = _boss_clone
+        _boss_clone = None
+    if _boss is not None or _boss_clone is not None:
         return
-    drop_x = _boss.x
-    drop_y = _boss.y
+    drop_x = defeated_boss.x
+    drop_y = defeated_boss.y
     _recovery_items.append(RecoveryItem(drop_x, drop_y))
     for _ in range(12):
         _experience_orbs.append(ExperienceOrb(
@@ -593,15 +660,18 @@ def _defeat_boss():
         "duration": 0.8,
         "color": (255, 216, 92),
     })
-    _boss = None
-
     if _stage < 3:
         _stage += 1
         _boss_spawned = False
         _slimes = []
         _spawn_timer = 0.0
         _spawn_boss()
-
+    else:
+        _game_clear = True
+        _clear_timer = 3.0
+        _slimes = []
+        _projectiles = []
+        _laser_beams = []
 
 def _scaled_damage(base_damage):
     power_level = _player.ability_levels["attack_power"]
@@ -913,15 +983,15 @@ def _spawn_slime(is_night):
                                  health=4 if is_night and roll < 0.25 else 3))
         else:
             _slimes.append(Bat(x, y))
-    else:
+    elif _stage == 3:
         if roll < 0.45:
             _slimes.append(Slime("slime_red.png" if is_night and roll < 0.15 else "slime_green.png",
                                  x, y, speed=84 if is_night and roll < 0.15 else 64,
-                                 health=4 if is_night and roll < 0.15 else 3))
+                                 health=7 if is_night and roll < 0.15 else 5))
         elif roll < 0.78:
-            _slimes.append(Bat(x, y))
+            _slimes.append(Bat(x, y, speed=315, health=3))
         else:
-            _slimes.append(Golem(x, y))
+            _slimes.append(Golem(x, y, health=18))
 
 
 def _draw_background(is_night):
@@ -1013,6 +1083,16 @@ def _draw_hud(is_night):
             (205, 76, 110),
             background=(45, 28, 40),
         )
+        if _boss_clone is not None:
+            pixel_ui.draw_bar(
+                boss_bar_x,
+                SCREEN_HEIGHT - 78,
+                boss_bar_width,
+                10,
+                _boss_clone.health / _boss_clone.MAX_HEALTH,
+                (226, 95, 137),
+                background=(45, 28, 40),
+            )
     pixel_ui.draw_text(f"{_stage} 스테이지", 28, SCREEN_HEIGHT - 108, (255, 227, 120), scale=0.9)
     if _invincible:
         pixel_ui.draw_text("무적 ON", SCREEN_WIDTH - 280, SCREEN_HEIGHT - 42, (126, 230, 166), scale=0.85)
@@ -1170,6 +1250,12 @@ def _draw_skill_effects():
         screen_x, screen_y = _camera.world_to_screen(ring["x"], ring["y"])
         draw_circle(int(round(screen_x)), int(round(screen_y)), radius, *ring["color"], 220)
 
+    for boss_actor in (_boss, _boss_clone):
+        if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
+            boss_x, boss_y = _camera.world_to_screen(boss_actor.x, boss_actor.y)
+            player_x, player_y = _camera.world_to_screen(_player.x, _player.y)
+            draw_line(int(boss_x), int(boss_y), int(player_x), int(player_y), 220, 48, 67)
+
     if isinstance(_boss, WorldTreeBoss):
         for burst in _root_bursts:
             screen_x, screen_y = _camera.world_to_screen(burst["x"], burst["y"])
@@ -1197,6 +1283,14 @@ def _draw_game_over():
     pixel_ui.draw_text_center("이스케이프를 눌러 제목 화면으로", SCREEN_WIDTH / 2, 294, (153, 191, 142), scale=0.8)
 
 
+def _draw_game_clear():
+    draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 230, filled=True)
+    draw_rectangle(250, 220, 1030, 500, 25, 43, 37, 250, filled=True)
+    draw_rectangle(250, 220, 1030, 500, 255, 220, 130)
+    pixel_ui.draw_text_center("GAME CLEAR", SCREEN_WIDTH / 2, 382, (255, 227, 120), scale=2.0)
+    pixel_ui.draw_text_center("세계의 나무를 쓰러뜨렸다", SCREEN_WIDTH / 2, 318, (226, 218, 172), scale=0.95)
+
+
 def draw():
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     _draw_background(is_night)
@@ -1210,6 +1304,8 @@ def draw():
     actors = [(slime.y, slime) for slime in _slimes]
     if _boss is not None:
         actors.append((_boss.y, _boss))
+    if _boss_clone is not None:
+        actors.append((_boss_clone.y, _boss_clone))
     actors.append((_player.y, _player))
     for _, actor in sorted(actors, key=lambda item: item[0]):
         actor.draw(_camera)
@@ -1220,86 +1316,57 @@ def draw():
         beam.draw(_camera)
 
     _draw_hud(is_night)
-    if _game_over:
+    if _game_clear:
+        _draw_game_clear()
+    elif _game_over:
         _draw_game_over()
     elif _level_up_pending:
         _draw_level_up()
 
 
 def _spawn_vampire_bat_swarm(orientation):
+    row_spacing = (WORLD_HEIGHT - 240) / 10
+    column_spacing = (WORLD_WIDTH - 240) / 10
     if orientation == "horizontal":
-        safe_row = random.randint(2, 8)
+        safe_row = max(0, min(10, round((_player.y - 120) / row_spacing)))
         for row in range(11):
             if row == safe_row:
                 continue
-            y = 120 + row * 176
-            _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=220))
+            y = 120 + row * row_spacing
+            _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=300))
     elif orientation == "vertical":
-        safe_column = random.randint(2, 8)
+        safe_column = max(0, min(10, round((_player.x - 120) / column_spacing)))
         for column in range(11):
             if column == safe_column:
                 continue
-            x = 120 + column * 176
-            _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=220))
-    else:
-        safe_row = random.randint(2, 8)
-        safe_column = random.randint(2, 8)
-        for row in range(11):
-            if row != safe_row:
-                y = 120 + row * 176
-                _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=190))
-        for column in range(11):
-            if column != safe_column:
-                x = 120 + column * 176
-                _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=190))
+            x = 120 + column * column_spacing
+            _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=300))
 
 
-def _apply_boss_pattern(event, event_x, event_y):
+def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
     global _world_poison_margin
 
     if event == "bat_swarm":
         _spawn_vampire_bat_swarm(event_x)
-    elif event == "spiral_wave":
-        for index in range(16):
-            angle = math.tau * index / 16
-            _projectiles.append(BossBatProjectile(event_x, event_y,
-                                                  math.cos(angle), math.sin(angle), speed=150))
-    elif event == "teleport_slash":
-        _boss.x = event_x
-        _boss.y = event_y
-        dx = _player.x - _boss.x
-        dy = _player.y - _boss.y
-        distance = math.hypot(dx, dy) or 1
-        slash_x = _boss.x + dx / distance * 90
-        slash_y = _boss.y + dy / distance * 90
-        if math.hypot(_player.x - slash_x, _player.y - slash_y) < 105:
-            _damage_player(18)
-        _skill_rings.append({
-            "x": slash_x,
-            "y": slash_y,
-            "radius": 105,
-            "remaining": 0.45,
-            "duration": 0.45,
-            "color": (214, 73, 116),
-        })
-    elif event == "root_burst":
-        _root_bursts.append({
-            "x": event_x,
-            "y": event_y,
-            "radius": 125,
-            "remaining": 0.9,
-            "duration": 0.9,
-            "triggered": False,
-        })
-    elif event == "world_summon":
-        _summon_world_minions(event_x, event_y)
+    elif event == "blood_barrage":
+        angle_to_player = math.atan2(_player.y - event_y, _player.x - event_x)
+        for index in range(7):
+            spread = (index - 3) * 0.14
+            angle = angle_to_player + spread
+            _projectiles.append(BloodProjectile(
+                event_x,
+                event_y,
+                math.cos(angle),
+                math.sin(angle),
+                speed=300,
+            ))
         _skill_rings.append({
             "x": event_x,
             "y": event_y,
-            "radius": 150,
-            "remaining": 0.8,
-            "duration": 0.8,
-            "color": (125, 208, 98),
+            "radius": 64,
+            "remaining": 0.35,
+            "duration": 0.35,
+            "color": (208, 54, 75),
         })
     elif event == "poison_phase":
         _world_poison_margin = min(430.0, _world_poison_margin + 90)
@@ -1312,10 +1379,13 @@ def _summon_world_minions(x, y):
         angle = math.tau * index / 8
         if index % 3 == 0:
             _slimes.append(Golem(x + math.cos(angle) * 150,
-                                 y + math.sin(angle) * 150))
+                                                                 y + math.sin(angle) * 150,
+                                                                 health=18 if _stage == 3 else 12))
         else:
             _slimes.append(Bat(x + math.cos(angle) * 150,
-                               y + math.sin(angle) * 150))
+                                                             y + math.sin(angle) * 150,
+                                                             speed=315 if _stage == 3 else 105,
+                                                             health=3 if _stage == 3 else 2))
 
 
 def _update_world_tree_patterns(delta_time):
@@ -1323,7 +1393,7 @@ def _update_world_tree_patterns(delta_time):
 
     if isinstance(_boss, WorldTreeBoss):
         health_ratio = max(0.0, _boss.health / _boss.MAX_HEALTH)
-        target_margin = min(430.0, (1.0 - health_ratio) * 170.0 + _elapsed * 0.30)
+        target_margin = min(430.0, (1.0 - health_ratio) * 170.0 + _elapsed * 0.42)
         _world_poison_margin = min(target_margin, 430.0)
 
         if (_player.x < _world_poison_margin or

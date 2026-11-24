@@ -1,9 +1,9 @@
 import math
 import random
 
-from pico2d import load_image
+from pico2d import draw_circle, load_image
 
-from game_config import asset_path
+from game_config import WORLD_HEIGHT, WORLD_WIDTH, asset_path
 
 
 class SlimeKing:
@@ -181,6 +181,9 @@ class VampireBoss:
         self.pattern_timer = 3.5
         self.pattern_index = 0
         self.motion_state = "idle"
+        self.split_triggered = False
+        self.drain_remaining = 0.0
+        self.drain_tick = 0.0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
@@ -196,18 +199,19 @@ class VampireBoss:
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
             self.pattern_timer = self.PATTERN_INTERVAL
-            if self.pattern_index % 5 == 0:
-                orientation = ("horizontal", "vertical", "cross")[
-                    (self.pattern_index // 5) % 3
+            pattern = self.pattern_index % 3
+            if pattern == 0:
+                orientation = ("horizontal", "vertical")[
+                    (self.pattern_index // 3) % 2
                 ]
                 events.append(("bat_swarm", orientation, self.y))
                 self.motion_state = "bat_swarm"
-            elif self.pattern_index % 5 == 2:
-                events.append(("spiral_wave", self.x, self.y))
-                self.motion_state = "spiral_wave"
+            elif pattern == 1:
+                events.append(("blood_drain", self.x, self.y))
+                self.motion_state = "blood_drain"
             else:
-                events.append(("teleport_slash", target_x, target_y))
-                self.motion_state = "teleport_slash"
+                events.append(("blood_barrage", self.x, self.y))
+                self.motion_state = "blood_barrage"
             self.pattern_index += 1
         elif self.pattern_timer < self.PATTERN_INTERVAL - 1.2:
             self.motion_state = "idle"
@@ -300,6 +304,7 @@ class WorldTreeBoss:
 class BossBatProjectile:
     IMAGE = None
     FRAME_SIZE = 64
+    DAMAGE = 10
 
     def __init__(self, x, y, direction_x, direction_y, speed=180):
         if self.__class__.IMAGE is None:
@@ -316,7 +321,8 @@ class BossBatProjectile:
         self.animation_time += delta_time
         self.x += self.direction_x * self.speed * delta_time
         self.y += self.direction_y * self.speed * delta_time
-        if self.x < -80 or self.x > 2080 or self.y < -80 or self.y > 2080:
+        if (self.x < -80 or self.x > WORLD_WIDTH + 80
+            or self.y < -80 or self.y > WORLD_HEIGHT + 80):
             self.alive = False
         return self.alive
 
@@ -333,3 +339,31 @@ class BossBatProjectile:
                 frame * self.FRAME_SIZE, 0, self.FRAME_SIZE, self.FRAME_SIZE,
                 screen_x, screen_y, 64, 64,
             )
+
+
+class BloodProjectile:
+    DAMAGE = 8
+    RADIUS = 10
+
+    def __init__(self, x, y, direction_x, direction_y, speed=300):
+        self.x = x
+        self.y = y
+        self.direction_x = direction_x
+        self.direction_y = direction_y
+        self.speed = speed
+        self.alive = True
+
+    def update(self, delta_time):
+        self.x += self.direction_x * self.speed * delta_time
+        self.y += self.direction_y * self.speed * delta_time
+        if (self.x < -self.RADIUS or self.x > WORLD_WIDTH + self.RADIUS
+                or self.y < -self.RADIUS or self.y > WORLD_HEIGHT + self.RADIUS):
+            self.alive = False
+        return self.alive
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        x = int(round(screen_x))
+        y = int(round(screen_y))
+        draw_circle(x, y, self.RADIUS, 104, 20, 33, 235, True)
+        draw_circle(x - 2, y + 2, 4, 255, 104, 115, 245, True)

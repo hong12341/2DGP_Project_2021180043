@@ -7,6 +7,7 @@ FONT_SOURCE_TEXT = (
     "기본공격이레이저광선으로변경관통무작위"
     "경험치획득량더많이획득스킬재사용간격감소공격속도기본증가대기시간주형중술"
     "스테이지뱀파이어세계수"
+    "GAMECLEAR게임클리어의나무를쓰러뜨렸다"
 )
 GLYPH_CHARS = "0123456789 /%()" + "".join(dict.fromkeys(FONT_SOURCE_TEXT))
 CELL_WIDTH = 48
