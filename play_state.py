@@ -9,6 +9,7 @@ from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_im
 import camera
 from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
 import game_framework
+import pixel_ui
 
 import title_state
 from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, asset_path
