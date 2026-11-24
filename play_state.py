@@ -2,7 +2,7 @@ import math
 import random
 
 from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE, SDLK_v
-from pico2d import SDLK_a, SDLK_d
+from pico2d import SDLK_a, SDLK_c, SDLK_d
 from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
@@ -165,13 +165,18 @@ def exit():
 
 
 def handle_events(event):
-    global _game_over, _invincible
+    global _game_over, _invincible, _level_up_pending
 
     if event.type == SDL_KEYDOWN:
         was_pressed = event.key in _pressed_keys
         _pressed_keys.add(event.key)
         if event.key == SDLK_v and not was_pressed:
             _invincible = not _invincible
+        elif event.key == SDLK_c and not was_pressed and not _game_over:
+            _player.level += 1
+            _level_up_pending += 1
+            if not _upgrade_choices:
+                _roll_upgrade_choices()
         elif event.key == SDLK_ESCAPE:
             game_framework.change_state(title_state)
         elif _game_over and event.key in (SDLK_RETURN, SDLK_SPACE):
