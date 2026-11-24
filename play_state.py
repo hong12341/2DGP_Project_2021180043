@@ -263,6 +263,10 @@ def update(delta_time):
         slime for slime in _slimes
         if (slime.x - _player.x) ** 2 + (slime.y - _player.y) ** 2 <= attack_range ** 2
     ]
+    targets.extend(
+        chest for chest in _chests
+        if (chest.x - _player.x) ** 2 + (chest.y - _player.y) ** 2 <= attack_range ** 2
+    )
     if _boss is not None and (_boss.x - _player.x) ** 2 + (_boss.y - _player.y) ** 2 <= attack_range ** 2:
         targets.append(_boss)
     attack_speed_level = _player.ability_levels["attack_speed"]
