@@ -1,4 +1,5 @@
 import math
+import random
 
 from pico2d import load_image
 
@@ -167,6 +168,7 @@ class VampireBoss:
     FRAME_SIZE = 96
     FRAME_RATE = 6
     MAX_HEALTH = 480
+    PATTERN_INTERVAL = 6.5
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("vampire_boss_sheet.png"))
@@ -175,9 +177,13 @@ class VampireBoss:
         self.health = self.MAX_HEALTH
         self.animation_time = 0.0
         self.facing_left = False
+        self.pattern_timer = 3.5
+        self.pattern_index = 0
+        self.motion_state = "idle"
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
+        events = []
         dx = target_x - self.x
         dy = target_y - self.y
         distance = math.hypot(dx, dy)
@@ -185,7 +191,27 @@ class VampireBoss:
             self.x += dx / distance * 30 * delta_time
             self.y += dy / distance * 30 * delta_time
             self.facing_left = dx < 0
-        return []
+
+        self.pattern_timer -= delta_time
+        if self.pattern_timer <= 0:
+            self.pattern_timer = self.PATTERN_INTERVAL
+            if self.pattern_index % 5 == 0:
+                orientation = ("horizontal", "vertical", "cross")[
+                    (self.pattern_index // 5) % 3
+                ]
+                events.append(("bat_swarm", orientation, self.y))
+                self.motion_state = "bat_swarm"
+            elif self.pattern_index % 5 == 2:
+                events.append(("spiral_wave", self.x, self.y))
+                self.motion_state = "spiral_wave"
+            else:
+                events.append(("teleport_slash", target_x, target_y))
+                self.motion_state = "teleport_slash"
+            self.pattern_index += 1
+        elif self.pattern_timer < self.PATTERN_INTERVAL - 1.2:
+            self.motion_state = "idle"
+
+        return events
 
     def draw(self, camera):
         frame = int(self.animation_time * self.FRAME_RATE) % 4
@@ -247,3 +273,41 @@ class WorldTreeBoss:
             int(224 * pulse),
             int(224 * pulse),
         )
+
+
+class BossBatProjectile:
+    IMAGE = None
+    FRAME_SIZE = 64
+
+    def __init__(self, x, y, direction_x, direction_y, speed=180):
+        if self.__class__.IMAGE is None:
+            self.__class__.IMAGE = load_image(asset_path("bat_sheet.png"))
+        self.x = x
+        self.y = y
+        self.direction_x = direction_x
+        self.direction_y = direction_y
+        self.speed = speed
+        self.animation_time = 0.0
+        self.alive = True
+
+    def update(self, delta_time):
+        self.animation_time += delta_time
+        self.x += self.direction_x * self.speed * delta_time
+        self.y += self.direction_y * self.speed * delta_time
+        if self.x < -80 or self.x > 2080 or self.y < -80 or self.y > 2080:
+            self.alive = False
+        return self.alive
+
+    def draw(self, camera):
+        frame = int(self.animation_time * 8) % 4
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        if self.direction_x < 0:
+            self.__class__.IMAGE.clip_composite_draw(
+                frame * self.FRAME_SIZE, 0, self.FRAME_SIZE, self.FRAME_SIZE,
+                0, "h", screen_x, screen_y, 64, 64,
+            )
+        else:
+            self.__class__.IMAGE.clip_draw(
+                frame * self.FRAME_SIZE, 0, self.FRAME_SIZE, self.FRAME_SIZE,
+                screen_x, screen_y, 64, 64,
+            )

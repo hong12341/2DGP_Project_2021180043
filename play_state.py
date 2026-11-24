@@ -7,7 +7,7 @@ from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
-from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss
+from boss import ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
 import game_framework
 
 import title_state
@@ -273,6 +273,15 @@ def update(delta_time):
 def _update_projectiles(delta_time):
     surviving_projectiles = []
     for projectile in _projectiles:
+        if isinstance(projectile, BossBatProjectile):
+            still_active = projectile.update(delta_time)
+            if still_active:
+                if math.hypot(_player.x - projectile.x, _player.y - projectile.y) < 42:
+                    _damage_player(10)
+                    still_active = False
+            if still_active:
+                surviving_projectiles.append(projectile)
+            continue
         if isinstance(projectile, BombProjectile):
             still_active = projectile.update(delta_time, _slimes)
         else:
@@ -370,6 +379,8 @@ def _update_boss(delta_time):
             _damage_boss_landing(event_x, event_y)
         elif event == "pulse":
             _damage_boss_pulse(event_x, event_y)
+        elif event == "bat_swarm" or event == "spiral_wave" or event == "teleport_slash":
+            _apply_boss_pattern(event, event_x, event_y)
 
     distance = math.hypot(_player.x - _boss.x, _player.y - _boss.y)
     if distance < 108 and not getattr(_boss, "is_jumping", False):
