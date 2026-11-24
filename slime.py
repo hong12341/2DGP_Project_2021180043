@@ -72,10 +72,10 @@ class Slime:
 
 
 class Bat(Slime):
-    def __init__(self, x, y, speed=74, health=3):
+    def __init__(self, x, y, speed=105, health=2):
         super().__init__("bat_sheet.png", x, y, speed=speed, health=health)
 
 
 class Golem(Slime):
-    def __init__(self, x, y, speed=48, health=8):
+    def __init__(self, x, y, speed=58, health=12):
         super().__init__("golem_sheet.png", x, y, speed=speed, health=health)
