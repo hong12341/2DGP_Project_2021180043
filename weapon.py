@@ -12,13 +12,14 @@ class AxeProjectile:
     IMAGE_SIZE = 56
     _image = None
 
-    def __init__(self, x, y, target_x, target_y, damage=None, speed=None, max_distance=None):
+    def __init__(self, x, y, target_x, target_y, damage=None, speed=None, max_distance=None, image_size=None):
         if self.__class__._image is None:
             self.__class__._image = load_image(asset_path("axe_projectile.png"))
         self.image = self.__class__._image
         self.damage = self.DAMAGE if damage is None else damage
         self.speed = self.SPEED if speed is None else speed
         self.max_distance = self.MAX_DISTANCE if max_distance is None else max_distance
+        self.image_size = self.IMAGE_SIZE if image_size is None else image_size
         dx = target_x - x
         dy = target_y - y
         distance = math.hypot(dx, dy) or 1
@@ -44,8 +45,8 @@ class AxeProjectile:
             angle,
             screen_x,
             screen_y,
-            self.IMAGE_SIZE,
-            self.IMAGE_SIZE,
+            self.image_size,
+            self.image_size,
         )
 
 
@@ -53,7 +54,7 @@ class LaserBeam:
     _image = None
     DURATION = 0.16
 
-    def __init__(self, x, y, direction_x, direction_y, length):
+    def __init__(self, x, y, direction_x, direction_y, length, width=26):
         if self.__class__._image is None:
             self.__class__._image = load_image(asset_path("laser_beam.png"))
         self.image = self.__class__._image
@@ -62,6 +63,7 @@ class LaserBeam:
         self.direction_x = direction_x
         self.direction_y = direction_y
         self.length = length
+        self.width = width
         self.remaining = self.DURATION
 
     def update(self, delta_time):
@@ -73,7 +75,7 @@ class LaserBeam:
         center_x = screen_x + self.direction_x * self.length / 2
         center_y = screen_y + self.direction_y * self.length / 2
         angle = math.atan2(self.direction_y, self.direction_x)
-        self.image.rotate_draw(angle, center_x, center_y, self.length, 26)
+        self.image.rotate_draw(angle, center_x, center_y, self.length, self.width)
 
 
 class BombProjectile:
@@ -82,7 +84,7 @@ class BombProjectile:
     HORIZONTAL_SEEK_SPEED = 150
     _image = None
 
-    def __init__(self, x, y, target_x, target_y, damage, blast_radius, target=None):
+    def __init__(self, x, y, target_x, target_y, damage, blast_radius, target=None, image_size=None):
         if self.__class__._image is None:
             self.__class__._image = load_image(asset_path("bomb.png"))
         self.image = self.__class__._image
@@ -97,6 +99,7 @@ class BombProjectile:
         self.blast_radius = blast_radius
         self.exploded = False
         self.rotation = 0.0
+        self.image_size = self.IMAGE_SIZE if image_size is None else image_size
 
     def update(self, delta_time, targets=None):
         if targets is not None:
@@ -139,7 +142,38 @@ class BombProjectile:
                 True,
             )
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
-        self.image.rotate_draw(self.rotation, screen_x, screen_y, self.IMAGE_SIZE, self.IMAGE_SIZE)
+        self.image.rotate_draw(self.rotation, screen_x, screen_y, self.image_size, self.image_size)
+
+
+class CompanionBullet:
+    SPEED = 650
+    DAMAGE = 1.5
+    RADIUS = 5
+
+    def __init__(self, x, y, target_x, target_y, image_size=8, max_distance=700):
+        dx = target_x - x
+        dy = target_y - y
+        distance = math.hypot(dx, dy) or 1
+        self.x = x
+        self.y = y
+        self.direction_x = dx / distance
+        self.direction_y = dy / distance
+        self.distance_travelled = 0.0
+        self.max_distance = max_distance
+        self.damage = self.DAMAGE
+        self.image_size = image_size
+
+    def update(self, delta_time):
+        travel = min(self.SPEED * delta_time, self.max_distance - self.distance_travelled)
+        self.x += self.direction_x * travel
+        self.y += self.direction_y * travel
+        self.distance_travelled += travel
+        return self.distance_travelled < self.max_distance
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        draw_circle(int(screen_x), int(screen_y), max(2, int(self.image_size / 2)),
+                255, 220, 112, 255, True)
 
 
 def draw_shuriken(image, camera, x, y, angle, size=34):

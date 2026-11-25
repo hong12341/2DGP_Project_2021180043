@@ -22,6 +22,13 @@ class Player:
         "experience_gain",
         "cooldown_reduction",
         "attack_speed",
+        "move_speed",
+        "attack_range",
+        "revive",
+        "companion",
+        "curse",
+        "vampirism",
+        "black_hole",
     )
 
     def __init__(self):
@@ -51,8 +58,10 @@ class Player:
         self.is_moving = bool(horizontal or vertical)
         if self.is_moving:
             length = (horizontal * horizontal + vertical * vertical) ** 0.5
-            self.x += horizontal / length * self.SPEED * delta_time
-            self.y += vertical / length * self.SPEED * delta_time
+            speed_level = self.ability_levels["move_speed"]
+            move_speed = self.SPEED * (1 + speed_level * 0.12)
+            self.x += horizontal / length * move_speed * delta_time
+            self.y += vertical / length * move_speed * delta_time
             self.animation_time += delta_time
             if vertical:
                 self.facing_direction = self.UP if vertical > 0 else self.DOWN

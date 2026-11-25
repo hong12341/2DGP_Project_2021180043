@@ -16,7 +16,7 @@ from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, 
 from experience import ExperienceOrb
 from player import Player
 from slime import Bat, Golem, Slime
-from weapon import AxeProjectile, BombProjectile, LaserBeam, draw_shuriken
+from weapon import AxeProjectile, BombProjectile, CompanionBullet, LaserBeam, draw_shuriken
 
 
 MAX_SLIMES = 220
@@ -28,6 +28,7 @@ SLIME_MIN_DISTANCE = 38.0
 NIGHT_SECONDS = 32
 DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
+MAX_REVIVE_LEVEL = 1
 LASER_BASE_RANGE = 420
 LASER_RANGE_PER_LEVEL = 55
 DRAIN_BREAK_RANGE_MULTIPLIER = 1.75
@@ -60,6 +61,9 @@ _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
+_black_hole_timer = 0.0
+_black_hole = None
+_companion_timers = []
 _ice_burst_timer = 0.0
 _shuriken_cooldowns = {}
 _shuriken_image = None
@@ -74,10 +78,11 @@ _chests = []
 _root_bursts = []
 _world_poison_margin = 0.0
 _invincible = False
+_revive_used = False
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
-    "ice": ("빙결", "주변 적 둔화"),
+    "ice": ("빙결", "주변 적 빙결"),
     "shockwave": ("충격파", "주기적 범위 피해"),
     "max_health": ("최대 체력", "최대 체력 20 증가"),
     "bomb": ("폭탄", "화면 속 무작위 적에게 투척"),
@@ -88,6 +93,13 @@ _UPGRADE_INFO = {
     "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
     "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
     "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
+    "move_speed": ("이동 속도", "이동 속도 12% 증가"),
+    "attack_range": ("공격 범위", "모든 무기 크기와 사거리 증가"),
+    "revive": ("부활의 서", "쓰러지면 중앙에서 한 번 부활"),
+    "companion": ("동료", "따라다니며 총으로 적 공격"),
+    "curse": ("저주", "보스 외 적 이동 속도 감소"),
+    "vampirism": ("흡혈", "적 처치 시 체력 회복"),
+    "black_hole": ("블랙홀", "적을 끌어당겨 가둠"),
 }
 _UPGRADE_IDS = tuple(_UPGRADE_INFO)
 
@@ -98,10 +110,12 @@ def enter():
     global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
+    global _black_hole_timer, _black_hole, _companion_timers
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details, _boss, _boss_clone, _boss_spawned, _recovery_items, _chests, _stage
     global _root_bursts, _world_poison_margin
     global _invincible
+    global _revive_used
 
     random.seed(17)
     _player = Player()
@@ -127,10 +141,14 @@ def enter():
     _game_clear = False
     _clear_timer = 0.0
     _invincible = False
+    _revive_used = False
     _level_up_pending = 0
     _upgrade_choices = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
+    _black_hole_timer = 0.0
+    _black_hole = None
+    _companion_timers = []
     _ice_burst_timer = 0.0
     _shuriken_cooldowns = {}
     _shuriken_image = None
@@ -229,23 +247,26 @@ def update(delta_time):
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     speed_multiplier = 1.35 if is_night else 1.0
     ice_level = _player.ability_levels["ice"]
-    ice_radius = int(round((80 + ice_level * 32) * 1.5))
-    ice_slow = max(0.35, 1.0 - ice_level * 0.13)
+    ice_radius = int(round((80 + ice_level * 32) * 1.5 * _weapon_range_multiplier()))
     ice_pulse_active = ice_level > 0 and _ice_burst_timer < ICE_BURST_DURATION
+    curse_level = _player.ability_levels["curse"]
+    curse_multiplier = max(0.35, 1.0 - curse_level * 0.1)
     for slime_index, slime in enumerate(_slimes):
+        slime.freeze_remaining = max(0.0, getattr(slime, "freeze_remaining", 0.0) - delta_time)
         dx = _player.x - slime.x
         dy = _player.y - slime.y
-        slowed = ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius
-        slime_speed = speed_multiplier * (ice_slow if slowed else 1.0)
+        if ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius:
+            slime.freeze_remaining = max(slime.freeze_remaining, 1.2)
         separation_x, separation_y = _slime_separation(slime_index, slime)
-        slime.update(
-            delta_time,
-            _player.x,
-            _player.y,
-            slime_speed,
-            separation_x,
-            separation_y,
-        )
+        if slime.freeze_remaining <= 0:
+            slime.update(
+                delta_time,
+                _player.x,
+                _player.y,
+                speed_multiplier * curse_multiplier,
+                separation_x,
+                separation_y,
+            )
         distance = ((_player.x - slime.x) ** 2 + (_player.y - slime.y) ** 2) ** 0.5
         if distance < 43 and _damage_timer <= 0:
             _damage_player(10)
@@ -254,6 +275,7 @@ def update(delta_time):
 
     _update_projectiles(delta_time)
     _update_ability_effects(delta_time)
+    _update_black_hole(delta_time)
     _update_experience_orbs(delta_time)
     _update_recovery_items(delta_time)
     if _level_up_pending or _game_over:
@@ -278,7 +300,7 @@ def update(delta_time):
     attack_range = (
         _laser_range(laser_level)
         if laser_level
-        else _player.attack_range
+        else _effective_attack_range()
     )
     targets = [
         slime for slime in _slimes
@@ -355,14 +377,22 @@ def _regenerate_player_health(delta_time):
 
 
 def _damage_player(amount):
-    global _damage_timer, _game_over
+    global _damage_timer, _game_over, _revive_used
 
     if _invincible or _damage_timer > 0 or _game_over:
         return
     _player.health = max(0, _player.health - amount)
     _damage_timer = 0.55
     if _player.health == 0:
-        _game_over = True
+        if _player.ability_levels["revive"] and not _revive_used:
+            _revive_used = True
+            _player.x = WORLD_WIDTH / 2
+            _player.y = WORLD_HEIGHT / 2
+            _player.health = max(1, _player.max_health // 2)
+            _damage_timer = 2.0
+            _camera.follow(_player.x, _player.y)
+        else:
+            _game_over = True
 
 
 def _active_enemies():
@@ -457,7 +487,7 @@ def _update_boss_actor(boss_actor, delta_time):
             _apply_boss_pattern(event, event_x, event_y, boss_actor)
         elif event == "blood_drain":
             drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
-            if drain_distance <= _player.attack_range:
+            if drain_distance <= _effective_attack_range():
                 boss_actor.drain_remaining = 3.0
                 boss_actor.drain_tick = 0.0
         elif event == "root_burst":
@@ -484,7 +514,7 @@ def _update_boss_actor(boss_actor, delta_time):
 
     if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
         drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
-        if drain_distance > _player.attack_range * DRAIN_BREAK_RANGE_MULTIPLIER:
+        if drain_distance > _effective_attack_range() * DRAIN_BREAK_RANGE_MULTIPLIER:
             boss_actor.drain_remaining = 0.0
             boss_actor.drain_tick = 0.0
         else:
@@ -604,6 +634,7 @@ def _damage_slime(slime, damage):
     if slime.health <= 0:
         _slimes.remove(slime)
         _experience_orbs.append(ExperienceOrb(slime.x, slime.y))
+        _heal_from_kill()
 
 
 def _damage_enemy(enemy, damage):
@@ -613,6 +644,7 @@ def _damage_enemy(enemy, damage):
             _split_vampire_if_needed()
         if enemy.health <= 0:
             _defeat_boss(enemy)
+            _heal_from_kill()
     elif isinstance(enemy, SupplyChest):
         _damage_chest(enemy, damage)
     else:
@@ -631,6 +663,7 @@ def _damage_chest(chest, damage):
         _recovery_items.append(RecoveryItem(chest.x, chest.y))
     else:
         _recovery_items.append(ExperienceVacuumItem(chest.x, chest.y))
+    _heal_from_kill()
     _skill_rings.append({
         "x": chest.x,
         "y": chest.y,
@@ -639,6 +672,13 @@ def _damage_chest(chest, damage):
         "duration": 0.3,
         "color": (255, 215, 104),
     })
+
+
+def _heal_from_kill():
+    level = _player.ability_levels["vampirism"]
+    if level:
+        heal_amount = _player.max_health * 0.001 * level
+        _player.health = min(_player.max_health, _player.health + heal_amount)
 
 
 def _defeat_boss(defeated_boss):
@@ -689,11 +729,23 @@ def _scaled_damage(base_damage):
 
 
 def _laser_range(level):
-    return int((LASER_BASE_RANGE + level * LASER_RANGE_PER_LEVEL) * 2 / 3)
+    base_range = (LASER_BASE_RANGE + level * LASER_RANGE_PER_LEVEL) * 2 / 3
+    return int(base_range * _weapon_range_multiplier())
+
+
+def _weapon_range_multiplier():
+    range_level = _player.ability_levels["attack_range"]
+    return 1.0 + range_level * 0.12
+
+
+def _effective_attack_range():
+    return _player.attack_range * _weapon_range_multiplier()
 
 
 def _fire_laser(targets, level):
     beam_length = _laser_range(level)
+    beam_width = 26 * _weapon_range_multiplier()
+    hit_width = 32 * _weapon_range_multiplier()
     damaged_slimes = set()
     for target in targets[:level]:
         dx = target.x - _player.x
@@ -702,7 +754,7 @@ def _fire_laser(targets, level):
         direction_x = dx / distance
         direction_y = dy / distance
         _laser_beams.append(
-            LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length)
+            LaserBeam(_player.x, _player.y, direction_x, direction_y, beam_length, beam_width)
         )
 
         for enemy in list(_active_enemies()):
@@ -710,7 +762,7 @@ def _fire_laser(targets, level):
             enemy_y = enemy.y - _player.y
             along_beam = enemy_x * direction_x + enemy_y * direction_y
             across_beam = abs(enemy_x * direction_y - enemy_y * direction_x)
-            if enemy not in damaged_slimes and 0 <= along_beam <= beam_length and across_beam <= 32:
+            if enemy not in damaged_slimes and 0 <= along_beam <= beam_length and across_beam <= hit_width:
                 damage = _scaled_damage(2.0 + (level - 1) * 1.15)
                 _damage_enemy(enemy, damage)
                 damaged_slimes.add(enemy)
@@ -726,7 +778,8 @@ def _fire_axes(targets):
                 target.y,
                 damage=_player.axe_damage,
                 speed=_player.axe_speed,
-                max_distance=_player.axe_range,
+                max_distance=_player.axe_range * _weapon_range_multiplier(),
+                image_size=56 * _weapon_range_multiplier(),
             )
         )
 
@@ -768,14 +821,15 @@ def _fire_bombs(level):
                 target.x,
                 target.y,
                 damage=2.0 + level * 1.25,
-                blast_radius=45 + level * 13,
+                blast_radius=(45 + level * 13) * _weapon_range_multiplier(),
                 target=target,
+                image_size=38 * _weapon_range_multiplier(),
             )
         )
 
 
 def _trigger_shockwave(level):
-    radius = int(round((80 + level * 30) * 1.5))
+    radius = int(round((80 + level * 30) * 1.5 * _weapon_range_multiplier()))
     damage = _scaled_damage(1.0 + level * 0.8)
     for enemy in list(_active_enemies()):
         dx = enemy.x - _player.x
@@ -801,7 +855,8 @@ def _update_shuriken(delta_time, level):
             _shuriken_cooldowns[enemy_id] = remaining
 
     count = level
-    orbit_radius = 52 + level * 19
+    orbit_radius = (52 + level * 19) * _weapon_range_multiplier()
+    shuriken_hit_radius = 25 * _weapon_range_multiplier()
     orbit_speed = 2.4 + level * 0.55
     for index in range(count):
         angle = _elapsed * orbit_speed + math.tau * index / count
@@ -810,11 +865,98 @@ def _update_shuriken(delta_time, level):
         for enemy in list(_active_enemies()):
             dx = enemy.x - shuriken_x
             dy = enemy.y - shuriken_y
-            if dx * dx + dy * dy > 25 ** 2 or id(enemy) in _shuriken_cooldowns:
+            if dx * dx + dy * dy > shuriken_hit_radius ** 2 or id(enemy) in _shuriken_cooldowns:
                 continue
             damage = _scaled_damage(1.5 + level * 0.55)
             _damage_enemy(enemy, damage)
             _shuriken_cooldowns[id(enemy)] = 0.55
+
+
+def _companion_positions(level):
+    positions = []
+    for index in range(level):
+        angle = _elapsed * 0.9 + math.tau * index / max(1, level)
+        positions.append((
+            _player.x + math.cos(angle) * 86,
+            _player.y + math.sin(angle) * 86,
+        ))
+    return positions
+
+
+def _update_companions(delta_time, level):
+    while len(_companion_timers) < level:
+        _companion_timers.append(0.0)
+    enemies = _active_enemies()
+    for index, (companion_x, companion_y) in enumerate(_companion_positions(level)):
+        _companion_timers[index] = max(0.0, _companion_timers[index] - delta_time)
+        if _companion_timers[index] > 0 or not enemies:
+            continue
+        target = min(
+            enemies,
+            key=lambda enemy: (enemy.x - companion_x) ** 2 + (enemy.y - companion_y) ** 2,
+        )
+        distance = math.hypot(target.x - companion_x, target.y - companion_y)
+        range_multiplier = _weapon_range_multiplier()
+        if distance > 720 * range_multiplier:
+            continue
+        _projectiles.append(
+            CompanionBullet(companion_x, companion_y, target.x, target.y,
+                            image_size=8 * range_multiplier,
+                            max_distance=700 * range_multiplier)
+        )
+        _companion_timers[index] = 0.75
+
+
+def _update_black_hole(delta_time):
+    global _black_hole, _black_hole_timer
+
+    level = _player.ability_levels["black_hole"]
+    if not level:
+        _black_hole = None
+        _black_hole_timer = 0.0
+        return
+
+    if _black_hole is not None:
+        _black_hole["remaining"] -= delta_time
+        if _black_hole["remaining"] <= 0:
+            _black_hole = None
+
+    if _black_hole is None:
+        _black_hole_timer += delta_time
+        cooldown = max(7.0, 13.0 - (level - 1) * 0.8)
+        if _black_hole_timer >= cooldown:
+            _black_hole_timer = 0.0
+            _black_hole = {
+                "x": max(120, min(WORLD_WIDTH - 120, _player.x + random.randint(-220, 220))),
+                "y": max(120, min(WORLD_HEIGHT - 120, _player.y + random.randint(-220, 220))),
+                "radius": (250 + level * 35) * _weapon_range_multiplier(),
+                "remaining": 3.2,
+                "trapped": {},
+            }
+
+    if _black_hole is None:
+        return
+
+    hole_x = _black_hole["x"]
+    hole_y = _black_hole["y"]
+    radius_squared = _black_hole["radius"] ** 2
+    trapped = _black_hole["trapped"]
+    for enemy in _active_enemies():
+        enemy_id = id(enemy)
+        if enemy_id not in trapped:
+            dx = enemy.x - hole_x
+            dy = enemy.y - hole_y
+            if dx * dx + dy * dy > radius_squared:
+                continue
+            slot = len(trapped)
+            angle = slot * 2.399963
+            ring = 24 + (slot % 4) * 12
+            trapped[enemy_id] = (
+                enemy,
+                hole_x + math.cos(angle) * ring,
+                hole_y + math.sin(angle) * ring,
+            )
+        _, enemy.x, enemy.y = trapped[enemy_id]
 
 
 def _update_ability_effects(delta_time):
@@ -856,6 +998,10 @@ def _update_ability_effects(delta_time):
     shuriken_level = _player.ability_levels["shuriken"]
     if shuriken_level:
         _update_shuriken(delta_time, shuriken_level)
+
+    companion_level = _player.ability_levels["companion"]
+    if companion_level:
+        _update_companions(delta_time, companion_level)
 
 
 def _skill_cooldown(base_interval):
@@ -925,7 +1071,8 @@ def _roll_upgrade_choices():
     ability_levels = _player.ability_levels
     eligible = [
         ability_id for ability_id in _UPGRADE_IDS
-        if ability_levels[ability_id] < MAX_ABILITY_LEVEL
+        if ability_levels[ability_id] < (MAX_REVIVE_LEVEL if ability_id == "revive" else MAX_ABILITY_LEVEL)
+        and not (ability_id == "revive" and _revive_used)
         and not (ability_id == "axe_upgrade" and ability_levels["laser"] > 0)
     ]
     _upgrade_choices = random.sample(eligible, min(3, len(eligible)))
@@ -1139,6 +1286,7 @@ def _draw_level_up():
         icon.draw(x + 50, 365, 52, 52)
         title, description = _UPGRADE_INFO[upgrade]
         current_level = _player.ability_levels[upgrade]
+        max_level = MAX_REVIVE_LEVEL if upgrade == "revive" else MAX_ABILITY_LEVEL
         description_scale = min(0.78, (card_width - 32) / (len(description) * 22))
         pixel_ui.draw_text(
             title,
@@ -1156,7 +1304,7 @@ def _draw_level_up():
             spacing=0,
         )
         pixel_ui.draw_text(
-            f"레벨 {current_level + 1} / {MAX_ABILITY_LEVEL}",
+            f"레벨 {current_level + 1} / {max_level}",
             x + 18,
             260,
             (255, 227, 120),
@@ -1216,7 +1364,7 @@ def _draw_skill_effects():
         screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
         center_x = int(round(screen_x))
         center_y = int(round(screen_y))
-        ice_radius = int(round((80 + ice_level * 32) * 1.5))
+        ice_radius = int(round((80 + ice_level * 32) * 1.5 * _weapon_range_multiplier()))
         progress = burst_age / burst_duration
         burst_radius = max(8, int(round(ice_radius * progress)))
         shard_count = 12 + ice_level * 2
@@ -1250,18 +1398,31 @@ def _draw_skill_effects():
                     True,
                 )
 
+    for slime in _slimes:
+        if getattr(slime, "freeze_remaining", 0.0) <= 0:
+            continue
+        screen_x, screen_y = _camera.world_to_screen(slime.x, slime.y)
+        radius = int(getattr(slime, "draw_size", 64) / 2 + 8)
+        draw_circle(int(screen_x), int(screen_y), radius, 130, 226, 255, 230)
+        for shard_index in range(4):
+            angle = math.tau * shard_index / 4 + _elapsed
+            shard_x = screen_x + math.cos(angle) * radius
+            shard_y = screen_y + math.sin(angle) * radius
+            draw_circle(int(shard_x), int(shard_y), 4, 205, 248, 255, 235, True)
+
     shuriken_level = _player.ability_levels["shuriken"]
     if shuriken_level:
         if _shuriken_image is None:
             _shuriken_image = load_image(asset_path("shuriken.png"))
         count = shuriken_level
-        radius = 52 + shuriken_level * 19
+        radius = (52 + shuriken_level * 19) * _weapon_range_multiplier()
         speed = 2.4 + shuriken_level * 0.55
         for index in range(count):
             angle = _elapsed * speed + math.tau * index / count
             x = _player.x + math.cos(angle) * radius
             y = _player.y + math.sin(angle) * radius
-            draw_shuriken(_shuriken_image, _camera, x, y, angle * 3)
+            draw_shuriken(_shuriken_image, _camera, x, y, angle * 3,
+                          size=34 * _weapon_range_multiplier())
 
     for ring in _skill_rings:
         progress = 1 - ring["remaining"] / ring["duration"]
@@ -1276,7 +1437,7 @@ def _draw_skill_effects():
             draw_circle(
                 int(boss_x),
                 int(boss_y),
-                int(_player.attack_range * DRAIN_BREAK_RANGE_MULTIPLIER),
+                int(_effective_attack_range() * DRAIN_BREAK_RANGE_MULTIPLIER),
                 238,
                 45,
                 70,
@@ -1337,10 +1498,65 @@ def _draw_game_clear():
     pixel_ui.draw_text_center("세계의 나무를 쓰러뜨렸다", SCREEN_WIDTH / 2, 318, (226, 218, 172), scale=0.95)
 
 
+def _draw_companions():
+    level = _player.ability_levels["companion"]
+    enemies = _active_enemies()
+    for companion_x, companion_y in _companion_positions(level):
+        screen_x, screen_y = _camera.world_to_screen(companion_x, companion_y)
+        target = min(
+            enemies,
+            key=lambda enemy: (enemy.x - companion_x) ** 2 + (enemy.y - companion_y) ** 2,
+            default=None,
+        )
+        if target is None:
+            direction_x, direction_y = 1, 0
+        else:
+            distance = math.hypot(target.x - companion_x, target.y - companion_y) or 1
+            direction_x = (target.x - companion_x) / distance
+            direction_y = (target.y - companion_y) / distance
+
+        draw_rectangle(screen_x - 8, screen_y - 12, screen_x - 3, screen_y - 4, 35, 38, 48, filled=True)
+        draw_rectangle(screen_x + 3, screen_y - 12, screen_x + 8, screen_y - 4, 35, 38, 48, filled=True)
+        draw_rectangle(screen_x - 9, screen_y - 5, screen_x + 9, screen_y + 7, 45, 114, 139, filled=True)
+        draw_circle(int(screen_x), int(screen_y + 12), 7, 238, 193, 151, 255, True)
+        draw_rectangle(screen_x - 7, screen_y + 13, screen_x + 7, screen_y + 17, 42, 34, 34, filled=True)
+        gun_x = screen_x + direction_x * 15
+        gun_y = screen_y + direction_y * 15
+        draw_line(screen_x + direction_x * 5, screen_y + direction_y * 5,
+                  gun_x, gun_y, 43, 45, 48)
+        draw_circle(int(gun_x), int(gun_y), 2, 255, 219, 118, 255, True)
+
+
+def _draw_black_hole():
+    if _black_hole is None:
+        return
+    screen_x, screen_y = _camera.world_to_screen(_black_hole["x"], _black_hole["y"])
+    center_x = int(round(screen_x))
+    center_y = int(round(screen_y))
+    radius = int(_black_hole["radius"])
+    draw_circle(center_x, center_y, radius, 131, 80, 183, 115)
+    draw_circle(center_x, center_y, int(radius * 0.62), 191, 111, 218, 140)
+    draw_circle(center_x, center_y, 42, 24, 15, 36, 245, True)
+    draw_circle(center_x, center_y, 28, 8, 7, 16, 255, True)
+    for index in range(12):
+        angle = math.tau * index / 12 + _elapsed * 1.8
+        start_radius = radius * (0.72 + (index % 3) * 0.08)
+        draw_line(
+            int(center_x + math.cos(angle) * start_radius),
+            int(center_y + math.sin(angle) * start_radius),
+            int(center_x + math.cos(angle + 0.35) * 48),
+            int(center_y + math.sin(angle + 0.35) * 48),
+            191,
+            111,
+            218,
+        )
+
+
 def draw():
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     _draw_background(is_night)
     _draw_poison_cloud()
+    _draw_black_hole()
     for orb in _experience_orbs:
         orb.draw(_camera)
     for chest in _chests:
@@ -1355,6 +1571,7 @@ def draw():
     actors.append((_player.y, _player))
     for _, actor in sorted(actors, key=lambda item: item[0]):
         actor.draw(_camera)
+    _draw_companions()
     _draw_skill_effects()
     for projectile in _projectiles:
         projectile.draw(_camera)

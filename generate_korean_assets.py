@@ -152,6 +152,75 @@ def _save_skill_icons():
     draw.polygon(((39, 23), (56, 13), (48, 29), (56, 40), (40, 34)), fill=(255, 220, 121))
     icons["attack_speed"] = image
 
+    image, draw = _icon_base((116, 228, 172))
+    draw.polygon(((11, 34), (17, 20), (30, 25), (39, 20), (54, 27),
+                  (51, 41), (42, 51), (20, 51)), fill=(57, 138, 104))
+    draw.polygon(((17, 35), (22, 27), (31, 31), (39, 27), (48, 32),
+                  (44, 41), (24, 43)), fill=(169, 241, 183))
+    draw.line((16, 16, 25, 16, 31, 21), fill=(255, 226, 130), width=4)
+    draw.line((48, 15, 40, 16, 35, 21), fill=(255, 226, 130), width=4)
+    icons["move_speed"] = image
+
+    image, draw = _icon_base((255, 190, 104))
+    for radius in (12, 21, 29):
+        draw.ellipse((32 - radius, 32 - radius, 32 + radius, 32 + radius),
+                     outline=(255, 204, 119, 220), width=2)
+    draw.line((7, 32, 57, 32), fill=(255, 244, 202), width=3)
+    draw.line((32, 7, 32, 57), fill=(255, 244, 202), width=3)
+    draw.ellipse((26, 26, 38, 38), fill=(255, 151, 92))
+    icons["attack_range"] = image
+
+    image, draw = _icon_base((205, 182, 255))
+    draw.polygon(((11, 17), (30, 13), (32, 17), (34, 13), (53, 17),
+                  (53, 48), (35, 45), (32, 51), (29, 45), (11, 48)),
+                 fill=(67, 55, 103), outline=(30, 25, 49))
+    draw.line((32, 18, 32, 44), fill=(224, 211, 255), width=2)
+    draw.line((20, 25, 28, 25), fill=(240, 228, 255), width=2)
+    draw.line((36, 25, 44, 25), fill=(240, 228, 255), width=2)
+    draw.polygon(((32, 28), (35, 34), (42, 35), (36, 39), (38, 45),
+                  (32, 41), (26, 45), (28, 39), (22, 35), (29, 34)),
+                 fill=(255, 222, 130))
+    icons["revive"] = image
+
+    image, draw = _icon_base((124, 222, 226))
+    draw.ellipse((22, 10, 42, 30), fill=(232, 191, 148), outline=(34, 43, 54), width=2)
+    draw.rectangle((19, 27, 45, 50), fill=(52, 126, 146), outline=(29, 42, 52), width=2)
+    draw.rectangle((17, 49, 26, 56), fill=(36, 43, 51))
+    draw.rectangle((38, 49, 47, 56), fill=(36, 43, 51))
+    draw.line((40, 32, 55, 26), fill=(48, 52, 57), width=4)
+    draw.rectangle((49, 22, 58, 26), fill=(230, 198, 111))
+    draw.point((60, 24), fill=(255, 242, 174))
+    icons["companion"] = image
+
+    image, draw = _icon_base((168, 119, 214))
+    draw.ellipse((14, 14, 50, 50), fill=(76, 53, 105), outline=(29, 23, 45), width=3)
+    draw.ellipse((21, 24, 28, 32), fill=(232, 111, 190))
+    draw.ellipse((36, 24, 43, 32), fill=(232, 111, 190))
+    draw.polygon(((21, 37), (25, 34), (29, 39), (35, 39), (39, 34),
+                  (44, 38), (40, 46), (25, 46)), fill=(38, 27, 55))
+    for index in range(3):
+        draw.line((17 + index * 6, 12, 9 + index * 6, 5), fill=(194, 139, 232), width=2)
+    icons["curse"] = image
+
+    image, draw = _icon_base((244, 90, 112))
+    draw.polygon(((32, 8), (40, 22), (54, 31), (48, 47), (32, 57),
+                  (16, 47), (10, 31), (24, 22)), fill=(150, 25, 54))
+    draw.polygon(((32, 15), (37, 29), (32, 39), (27, 29)), fill=(255, 112, 132))
+    draw.ellipse((22, 40, 29, 47), fill=(255, 206, 214))
+    draw.ellipse((35, 40, 42, 47), fill=(255, 206, 214))
+    icons["vampirism"] = image
+
+    image, draw = _icon_base((169, 117, 230))
+    draw.ellipse((9, 9, 55, 55), fill=(47, 29, 70), outline=(219, 171, 255), width=2)
+    draw.ellipse((18, 18, 46, 46), fill=(12, 10, 20))
+    for angle_points in (((7, 17), (22, 24), (28, 28)),
+                         ((57, 18), (43, 24), (36, 29)),
+                         ((18, 58), (25, 43), (30, 37)),
+                         ((47, 57), (39, 42), (35, 36))):
+        draw.line(angle_points, fill=(204, 142, 255), width=3)
+    draw.ellipse((27, 27, 37, 37), fill=(119, 73, 173))
+    icons["black_hole"] = image
+
     for ability_id, icon in icons.items():
         icon.save(ROOT / f"skill_{ability_id}.png")
 
@@ -160,7 +229,7 @@ def main():
     _make_font_atlas()
     _make_korean_screens()
     _save_skill_icons()
-    print("Korean font atlas, screens, and twelve skill icons created")
+    print("Korean font atlas, screens, and nineteen skill icons created")
 
 
 if __name__ == "__main__":
