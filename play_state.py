@@ -30,6 +30,7 @@ DAY_SECONDS = 32
 MAX_ABILITY_LEVEL = 5
 LASER_BASE_RANGE = 420
 LASER_RANGE_PER_LEVEL = 55
+DRAIN_BREAK_RANGE_MULTIPLIER = 1.75
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
 HEALTH_REGEN_PER_SECOND = 0.005
@@ -483,7 +484,7 @@ def _update_boss_actor(boss_actor, delta_time):
 
     if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
         drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
-        if drain_distance > _player.attack_range:
+        if drain_distance > _player.attack_range * DRAIN_BREAK_RANGE_MULTIPLIER:
             boss_actor.drain_remaining = 0.0
             boss_actor.drain_tick = 0.0
         else:
@@ -1275,7 +1276,7 @@ def _draw_skill_effects():
             draw_circle(
                 int(boss_x),
                 int(boss_y),
-                int(_player.attack_range),
+                int(_player.attack_range * DRAIN_BREAK_RANGE_MULTIPLIER),
                 238,
                 45,
                 70,
