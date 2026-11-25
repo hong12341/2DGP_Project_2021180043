@@ -251,13 +251,14 @@ def update(delta_time):
     ice_pulse_active = ice_level > 0 and _ice_burst_timer < ICE_BURST_DURATION
     curse_level = _player.ability_levels["curse"]
     curse_multiplier = max(0.35, 1.0 - curse_level * 0.1)
+    slime_buckets = _build_slime_buckets(SLIME_SEPARATION_RADIUS)
     for slime_index, slime in enumerate(_slimes):
         slime.freeze_remaining = max(0.0, getattr(slime, "freeze_remaining", 0.0) - delta_time)
         dx = _player.x - slime.x
         dy = _player.y - slime.y
         if ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius:
             slime.freeze_remaining = max(slime.freeze_remaining, 1.2)
-        separation_x, separation_y = _slime_separation(slime_index, slime)
+        separation_x, separation_y = _slime_separation(slime_index, slime, slime_buckets)
         if slime.freeze_remaining <= 0:
             slime.update(
                 delta_time,
@@ -336,7 +337,9 @@ def _update_projectiles(delta_time):
         if isinstance(projectile, (BossBatProjectile, BloodProjectile)):
             still_active = projectile.update(delta_time)
             if still_active:
-                if math.hypot(_player.x - projectile.x, _player.y - projectile.y) < 42:
+                player_dx = _player.x - projectile.x
+                player_dy = _player.y - projectile.y
+                if player_dx * player_dx + player_dy * player_dy < 42 ** 2:
                     _damage_player(projectile.DAMAGE)
                     still_active = False
             if still_active:
@@ -566,13 +569,33 @@ def _current_spawn_interval():
     return SPAWN_START_INTERVAL - (SPAWN_START_INTERVAL - SPAWN_INTERVAL) * progress
 
 
-def _slime_separation(slime_index, slime):
+def _build_slime_buckets(cell_size):
+    buckets = {}
+    for index, slime in enumerate(_slimes):
+        cell = (int(slime.x // cell_size), int(slime.y // cell_size))
+        buckets.setdefault(cell, []).append((index, slime))
+    return buckets
+
+
+def _slime_separation(slime_index, slime, buckets=None):
     separation_x = 0.0
     separation_y = 0.0
     slime_count = len(_slimes)
     radius_squared = SLIME_SEPARATION_RADIUS ** 2
 
-    for other_index, other in enumerate(_slimes):
+    if buckets is None:
+        candidates = enumerate(_slimes)
+    else:
+        cell_x = int(slime.x // SLIME_SEPARATION_RADIUS)
+        cell_y = int(slime.y // SLIME_SEPARATION_RADIUS)
+        candidates = (
+            pair
+            for offset_x in (-1, 0, 1)
+            for offset_y in (-1, 0, 1)
+            for pair in buckets.get((cell_x + offset_x, cell_y + offset_y), ())
+        )
+
+    for other_index, other in candidates:
         if other is slime:
             continue
 
@@ -600,14 +623,17 @@ def _slime_separation(slime_index, slime):
 
 
 def _resolve_slime_overlaps():
+    minimum_distance_squared = SLIME_MIN_DISTANCE ** 2
     for _ in range(3):
         for first_index, first in enumerate(_slimes):
             for second_index in range(first_index + 1, len(_slimes)):
                 second = _slimes[second_index]
                 dx = second.x - first.x
                 dy = second.y - first.y
+                if abs(dx) >= SLIME_MIN_DISTANCE or abs(dy) >= SLIME_MIN_DISTANCE:
+                    continue
                 distance_squared = dx * dx + dy * dy
-                if distance_squared >= SLIME_MIN_DISTANCE ** 2:
+                if distance_squared >= minimum_distance_squared:
                     continue
 
                 if distance_squared <= 1:
@@ -941,7 +967,7 @@ def _update_black_hole(delta_time):
     hole_y = _black_hole["y"]
     radius_squared = _black_hole["radius"] ** 2
     trapped = _black_hole["trapped"]
-    for enemy in _active_enemies():
+    for enemy in _slimes:
         enemy_id = id(enemy)
         if enemy_id not in trapped:
             dx = enemy.x - hole_x
@@ -1092,7 +1118,7 @@ def _select_upgrade(index):
         _ice_burst_timer = ICE_BURST_DURATION
     if ability_id == "laser" and _player.ability_levels["laser"] == 0:
         _player.ability_levels["axe_upgrade"] = 0
-        _player.axe_damage = 2
+        _player.axe_damage = 4
         _player.axe_speed = 520
         _player.axe_range = 460
         _player.attack_range = Player.ATTACK_RANGE

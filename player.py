@@ -43,7 +43,7 @@ class Player:
         self.experience = 0
         self.level = 1
         self.ability_levels = {ability_id: 0 for ability_id in self.ABILITY_IDS}
-        self.axe_damage = 2
+        self.axe_damage = 4
         self.axe_speed = 520
         self.axe_range = 460
         self.attack_range = self.ATTACK_RANGE

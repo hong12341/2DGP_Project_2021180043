@@ -3,7 +3,7 @@ import random
 
 from pico2d import draw_circle, load_image
 
-from game_config import WORLD_HEIGHT, WORLD_WIDTH, asset_path
+from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, asset_path
 
 
 class SlimeKing:
@@ -329,6 +329,9 @@ class BossBatProjectile:
     def draw(self, camera):
         frame = int(self.animation_time * 8) % 4
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        if (screen_x < -self.FRAME_SIZE or screen_x > SCREEN_WIDTH + self.FRAME_SIZE
+            or screen_y < -self.FRAME_SIZE or screen_y > SCREEN_HEIGHT + self.FRAME_SIZE):
+            return
         if self.direction_x < 0:
             self.__class__.IMAGE.clip_composite_draw(
                 frame * self.FRAME_SIZE, 0, self.FRAME_SIZE, self.FRAME_SIZE,
