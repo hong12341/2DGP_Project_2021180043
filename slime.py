@@ -76,7 +76,7 @@ class Slime:
 
 
 class Bat(Slime):
-    def __init__(self, x, y, speed=105, health=2):
+    def __init__(self, x, y, speed=525, health=2):
         super().__init__("bat_sheet.png", x, y, speed=speed, health=health)
         angle = random.uniform(0, math.tau)
         self.direction_x = math.cos(angle)

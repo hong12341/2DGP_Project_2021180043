@@ -455,8 +455,10 @@ def _update_boss_actor(boss_actor, delta_time):
         elif event in ("bat_swarm", "blood_barrage"):
             _apply_boss_pattern(event, event_x, event_y, boss_actor)
         elif event == "blood_drain":
-            boss_actor.drain_remaining = 3.0
-            boss_actor.drain_tick = 0.0
+            drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
+            if drain_distance <= _player.attack_range:
+                boss_actor.drain_remaining = 3.0
+                boss_actor.drain_tick = 0.0
         elif event == "root_burst":
             _root_bursts.append({
                 "x": event_x,
@@ -480,11 +482,15 @@ def _update_boss_actor(boss_actor, delta_time):
             _world_poison_margin = min(430.0, _world_poison_margin + 180)
 
     if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
-        boss_actor.drain_remaining = max(0.0, boss_actor.drain_remaining - delta_time)
-        boss_actor.drain_tick -= delta_time
-        if boss_actor.drain_tick <= 0:
-            boss_actor.drain_tick = 0.5
-            if math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y) <= 700:
+        drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
+        if drain_distance > _player.attack_range:
+            boss_actor.drain_remaining = 0.0
+            boss_actor.drain_tick = 0.0
+        else:
+            boss_actor.drain_remaining = max(0.0, boss_actor.drain_remaining - delta_time)
+            boss_actor.drain_tick -= delta_time
+            if boss_actor.drain_tick <= 0:
+                boss_actor.drain_tick = 0.5
                 _damage_player(5)
                 boss_actor.health = min(boss_actor.MAX_HEALTH, boss_actor.health + 8)
 
@@ -636,6 +642,7 @@ def _damage_chest(chest, damage):
 
 def _defeat_boss(defeated_boss):
     global _boss, _boss_clone, _stage, _boss_spawned, _game_clear, _clear_timer
+    global _slimes, _spawn_timer, _projectiles, _laser_beams
 
     if defeated_boss is _boss_clone:
         _boss_clone = None
@@ -665,8 +672,9 @@ def _defeat_boss(defeated_boss):
         _stage += 1
         _boss_spawned = False
         _slimes = []
+        _projectiles = []
+        _laser_beams = []
         _spawn_timer = 0.0
-        _spawn_boss()
     else:
         _game_clear = True
         _clear_timer = 3.0
@@ -999,7 +1007,7 @@ def _spawn_slime(is_night):
                                  x, y, speed=84 if is_night and roll < 0.15 else 64,
                                  health=7 if is_night and roll < 0.15 else 5))
         elif roll < 0.78:
-            _slimes.append(Bat(x, y, speed=315, health=3))
+            _slimes.append(Bat(x, y, speed=1575, health=3))
         else:
             _slimes.append(Golem(x, y, health=48))
 
@@ -1264,6 +1272,15 @@ def _draw_skill_effects():
         if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
             boss_x, boss_y = _camera.world_to_screen(boss_actor.x, boss_actor.y)
             player_x, player_y = _camera.world_to_screen(_player.x, _player.y)
+            draw_circle(
+                int(boss_x),
+                int(boss_y),
+                int(_player.attack_range),
+                238,
+                45,
+                70,
+                150,
+            )
             delta_x = player_x - boss_x
             delta_y = player_y - boss_y
             distance = math.hypot(delta_x, delta_y) or 1
@@ -1353,22 +1370,23 @@ def draw():
 
 
 def _spawn_vampire_bat_swarm(orientation):
-    row_spacing = (WORLD_HEIGHT - 240) / 10
-    column_spacing = (WORLD_WIDTH - 240) / 10
+    lane_count = 9
+    bat_spacing = 56
+    bats_per_line = math.ceil((WORLD_WIDTH + 80) / bat_spacing)
+    lane_spacing_y = (WORLD_HEIGHT - 240) / (lane_count - 1)
+    lane_spacing_x = (WORLD_WIDTH - 240) / (lane_count - 1)
     if orientation == "horizontal":
-        safe_row = max(0, min(10, round((_player.y - 120) / row_spacing)))
-        for row in range(11):
-            if row == safe_row:
-                continue
-            y = 120 + row * row_spacing
-            _projectiles.append(BossBatProjectile(-80, y, 1, 0, speed=300))
+        for lane in range(lane_count):
+            y = 120 + lane * lane_spacing_y
+            for bat_index in range(bats_per_line):
+                x = -80 + bat_index * bat_spacing
+                _projectiles.append(BossBatProjectile(x, y, 1, 0, speed=1500))
     elif orientation == "vertical":
-        safe_column = max(0, min(10, round((_player.x - 120) / column_spacing)))
-        for column in range(11):
-            if column == safe_column:
-                continue
-            x = 120 + column * column_spacing
-            _projectiles.append(BossBatProjectile(x, WORLD_HEIGHT + 80, 0, -1, speed=300))
+        for lane in range(lane_count):
+            x = 120 + lane * lane_spacing_x
+            for bat_index in range(bats_per_line):
+                y = WORLD_HEIGHT + 80 - bat_index * bat_spacing
+                _projectiles.append(BossBatProjectile(x, y, 0, -1, speed=1500))
 
 
 def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
@@ -1412,7 +1430,7 @@ def _summon_world_minions(x, y):
         else:
             _slimes.append(Bat(x + math.cos(angle) * 150,
                                y + math.sin(angle) * 150,
-                               speed=315 if _stage >= 3 else 105,
+                               speed=1575 if _stage >= 3 else 525,
                                health=3 if _stage >= 3 else 2))
 
 
