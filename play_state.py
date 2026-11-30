@@ -20,6 +20,8 @@ from weapon import AxeProjectile, BombProjectile, CompanionBullet, LaserBeam, dr
 
 
 MAX_SLIMES = 220
+WORLD_TREE_MINION_RESERVE = 72
+WORLD_TREE_SUMMON_COUNT = 18
 SPAWN_INTERVAL = 0.22
 SPAWN_START_INTERVAL = 0.82
 SPAWN_RAMP_SECONDS = 90.0
@@ -223,7 +225,8 @@ def update(delta_time):
         return
 
     _elapsed += delta_time
-    _spawn_timer += delta_time
+    if _boss is None:
+        _spawn_timer += delta_time
     _attack_timer += delta_time
     _damage_timer = max(0.0, _damage_timer - delta_time)
     _player.update(delta_time, _pressed_keys)
@@ -276,20 +279,24 @@ def update(delta_time):
     if _level_up_pending or _game_over:
         return
 
-    spawn_interval = _current_spawn_interval()
-    if len(_slimes) >= MAX_SLIMES:
-        _spawn_timer = min(_spawn_timer, spawn_interval)
-    elif _spawn_timer >= spawn_interval:
-        _spawn_timer -= spawn_interval
-        batch_count = 1
-        if _elapsed >= 60:
-            batch_count = 3
-        elif _elapsed >= 30:
-            batch_count = 2
-        for _ in range(batch_count):
-            if len(_slimes) >= MAX_SLIMES:
-                break
-            _spawn_slime(is_night)
+    if _boss is None:
+        spawn_interval = _current_spawn_interval()
+        spawn_cap = MAX_SLIMES
+        if _stage == 3:
+            spawn_cap -= WORLD_TREE_MINION_RESERVE
+        if len(_slimes) >= spawn_cap:
+            _spawn_timer = min(_spawn_timer, spawn_interval)
+        elif _spawn_timer >= spawn_interval:
+            _spawn_timer -= spawn_interval
+            batch_count = 1
+            if _elapsed >= 60:
+                batch_count = 3
+            elif _elapsed >= 30:
+                batch_count = 2
+            for _ in range(batch_count):
+                if len(_slimes) >= spawn_cap:
+                    break
+                _spawn_slime(is_night)
 
     laser_level = _player.ability_levels["laser"]
     attack_range = (
@@ -715,12 +722,13 @@ def _defeat_boss(defeated_boss):
     drop_x = defeated_boss.x
     drop_y = defeated_boss.y
     _recovery_items.append(RecoveryItem(drop_x, drop_y))
-    for _ in range(12):
-        _experience_orbs.append(ExperienceOrb(
-            drop_x + random.randint(-72, 72),
-            drop_y + random.randint(-72, 72),
-            value=3,
-        ))
+    experience_to_two_levels = max(0, _player.level * 5 - _player.experience)
+    experience_to_two_levels += (_player.level + 1) * 5
+    experience_for_half_level = (_player.level + 2) * 5 * 0.5
+    experience_multiplier = 1.0 + _player.ability_levels["experience_gain"] * 0.2
+    _grant_experience(
+        (experience_to_two_levels + experience_for_half_level) / experience_multiplier
+    )
     _skill_rings.append({
         "x": drop_x,
         "y": drop_y,
@@ -1582,10 +1590,15 @@ def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
 
 def _summon_world_minions(x, y):
     remaining_slots = MAX_SLIMES - len(_slimes)
-    summon_count = min(8, max(0, remaining_slots)) if _stage in (2, 3) else 0
+    if _stage == 3:
+        summon_count = min(WORLD_TREE_SUMMON_COUNT, max(0, remaining_slots))
+    elif _stage == 2:
+        summon_count = min(8, max(0, remaining_slots))
+    else:
+        summon_count = 0
     for index in range(summon_count):
-        angle = math.tau * index / 8
-        if _stage >= 3 and index % 3 == 0:
+        angle = math.tau * index / max(1, summon_count)
+        if _stage >= 3 and index % 4 == 0:
             _slimes.append(Golem(x + math.cos(angle) * 150,
                                  y + math.sin(angle) * 150,
                                  health=48))

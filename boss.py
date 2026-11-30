@@ -251,7 +251,7 @@ class WorldTreeBoss:
     FRAME_SIZE = 160
     FRAME_RATE = 5
     MAX_HEALTH = 650
-    PATTERN_INTERVAL = 7.0
+    PATTERN_INTERVAL = 4.0
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("world_tree_boss_sheet.png"))
