@@ -210,17 +210,6 @@ def _save_skill_icons():
     draw.ellipse((35, 40, 42, 47), fill=(255, 206, 214))
     icons["vampirism"] = image
 
-    image, draw = _icon_base((169, 117, 230))
-    draw.ellipse((9, 9, 55, 55), fill=(47, 29, 70), outline=(219, 171, 255), width=2)
-    draw.ellipse((18, 18, 46, 46), fill=(12, 10, 20))
-    for angle_points in (((7, 17), (22, 24), (28, 28)),
-                         ((57, 18), (43, 24), (36, 29)),
-                         ((18, 58), (25, 43), (30, 37)),
-                         ((47, 57), (39, 42), (35, 36))):
-        draw.line(angle_points, fill=(204, 142, 255), width=3)
-    draw.ellipse((27, 27, 37, 37), fill=(119, 73, 173))
-    icons["black_hole"] = image
-
     for ability_id, icon in icons.items():
         icon.save(ROOT / f"skill_{ability_id}.png")
 

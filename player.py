@@ -28,7 +28,6 @@ class Player:
         "companion",
         "curse",
         "vampirism",
-        "black_hole",
     )
 
     def __init__(self):

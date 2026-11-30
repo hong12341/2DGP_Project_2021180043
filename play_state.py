@@ -61,8 +61,6 @@ _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
-_black_hole_timer = 0.0
-_black_hole = None
 _companion_timers = []
 _ice_burst_timer = 0.0
 _shuriken_cooldowns = {}
@@ -89,7 +87,7 @@ _UPGRADE_INFO = {
     "shuriken": ("수리검", "주위를 돌며 공격"),
     "magnet": ("자석", "경험치 획득 범위 증가"),
     "attack_power": ("공격력", "모든 공격 피해 증가"),
-    "axe_upgrade": ("도끼 강화", "도끼 투척 수 증가"),
+    "axe_upgrade": ("도끼 강화", "도끼 투척 수와 피해 증가"),
     "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
     "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
     "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
@@ -99,7 +97,6 @@ _UPGRADE_INFO = {
     "companion": ("동료", "따라다니며 총으로 적 공격"),
     "curse": ("저주", "보스 외 적 이동 속도 감소"),
     "vampirism": ("흡혈", "적 처치 시 체력 회복"),
-    "black_hole": ("블랙홀", "적을 끌어당겨 가둠"),
 }
 _UPGRADE_IDS = tuple(_UPGRADE_INFO)
 
@@ -110,7 +107,7 @@ def enter():
     global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
-    global _black_hole_timer, _black_hole, _companion_timers
+    global _companion_timers
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details, _boss, _boss_clone, _boss_spawned, _recovery_items, _chests, _stage
     global _root_bursts, _world_poison_margin
@@ -146,8 +143,6 @@ def enter():
     _upgrade_choices = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
-    _black_hole_timer = 0.0
-    _black_hole = None
     _companion_timers = []
     _ice_burst_timer = 0.0
     _shuriken_cooldowns = {}
@@ -276,7 +271,6 @@ def update(delta_time):
 
     _update_projectiles(delta_time)
     _update_ability_effects(delta_time)
-    _update_black_hole(delta_time)
     _update_experience_orbs(delta_time)
     _update_recovery_items(delta_time)
     if _level_up_pending or _game_over:
@@ -795,6 +789,8 @@ def _fire_laser(targets, level):
 
 
 def _fire_axes(targets):
+    axe_level = _player.ability_levels["axe_upgrade"]
+    damage = _scaled_damage(_player.axe_damage * (1 + axe_level * 0.2))
     for target in targets:
         _projectiles.append(
             AxeProjectile(
@@ -802,7 +798,7 @@ def _fire_axes(targets):
                 _player.y,
                 target.x,
                 target.y,
-                damage=_player.axe_damage,
+                damage=damage,
                 speed=_player.axe_speed,
                 max_distance=_player.axe_range * _weapon_range_multiplier(),
                 image_size=56 * _weapon_range_multiplier(),
@@ -931,58 +927,6 @@ def _update_companions(delta_time, level):
                             max_distance=700 * range_multiplier)
         )
         _companion_timers[index] = 0.75
-
-
-def _update_black_hole(delta_time):
-    global _black_hole, _black_hole_timer
-
-    level = _player.ability_levels["black_hole"]
-    if not level:
-        _black_hole = None
-        _black_hole_timer = 0.0
-        return
-
-    if _black_hole is not None:
-        _black_hole["remaining"] -= delta_time
-        if _black_hole["remaining"] <= 0:
-            _black_hole = None
-
-    if _black_hole is None:
-        _black_hole_timer += delta_time
-        cooldown = max(7.0, 13.0 - (level - 1) * 0.8)
-        if _black_hole_timer >= cooldown:
-            _black_hole_timer = 0.0
-            _black_hole = {
-                "x": max(120, min(WORLD_WIDTH - 120, _player.x + random.randint(-220, 220))),
-                "y": max(120, min(WORLD_HEIGHT - 120, _player.y + random.randint(-220, 220))),
-                "radius": (250 + level * 35) * _weapon_range_multiplier(),
-                "remaining": 3.2,
-                "trapped": {},
-            }
-
-    if _black_hole is None:
-        return
-
-    hole_x = _black_hole["x"]
-    hole_y = _black_hole["y"]
-    radius_squared = _black_hole["radius"] ** 2
-    trapped = _black_hole["trapped"]
-    for enemy in _slimes:
-        enemy_id = id(enemy)
-        if enemy_id not in trapped:
-            dx = enemy.x - hole_x
-            dy = enemy.y - hole_y
-            if dx * dx + dy * dy > radius_squared:
-                continue
-            slot = len(trapped)
-            angle = slot * 2.399963
-            ring = 24 + (slot % 4) * 12
-            trapped[enemy_id] = (
-                enemy,
-                hole_x + math.cos(angle) * ring,
-                hole_y + math.sin(angle) * ring,
-            )
-        _, enemy.x, enemy.y = trapped[enemy_id]
 
 
 def _update_ability_effects(delta_time):
@@ -1553,36 +1497,10 @@ def _draw_companions():
         draw_circle(int(gun_x), int(gun_y), 2, 255, 219, 118, 255, True)
 
 
-def _draw_black_hole():
-    if _black_hole is None:
-        return
-    screen_x, screen_y = _camera.world_to_screen(_black_hole["x"], _black_hole["y"])
-    center_x = int(round(screen_x))
-    center_y = int(round(screen_y))
-    radius = int(_black_hole["radius"])
-    draw_circle(center_x, center_y, radius, 131, 80, 183, 115)
-    draw_circle(center_x, center_y, int(radius * 0.62), 191, 111, 218, 140)
-    draw_circle(center_x, center_y, 42, 24, 15, 36, 245, True)
-    draw_circle(center_x, center_y, 28, 8, 7, 16, 255, True)
-    for index in range(12):
-        angle = math.tau * index / 12 + _elapsed * 1.8
-        start_radius = radius * (0.72 + (index % 3) * 0.08)
-        draw_line(
-            int(center_x + math.cos(angle) * start_radius),
-            int(center_y + math.sin(angle) * start_radius),
-            int(center_x + math.cos(angle + 0.35) * 48),
-            int(center_y + math.sin(angle + 0.35) * 48),
-            191,
-            111,
-            218,
-        )
-
-
 def draw():
     is_night = _elapsed % (NIGHT_SECONDS + DAY_SECONDS) >= DAY_SECONDS
     _draw_background(is_night)
     _draw_poison_cloud()
-    _draw_black_hole()
     for orb in _experience_orbs:
         orb.draw(_camera)
     for chest in _chests:
