@@ -89,7 +89,7 @@ _UPGRADE_INFO = {
     "shuriken": ("수리검", "주위를 돌며 공격"),
     "magnet": ("자석", "경험치 획득 범위 증가"),
     "attack_power": ("공격력", "모든 공격 피해 증가"),
-    "axe_upgrade": ("도끼 강화", "도끼 투척 수와 피해 증가"),
+    "axe_upgrade": ("도끼 강화", "도끼 수·피해와 스플래시 강화"),
     "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
     "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
     "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
@@ -371,6 +371,18 @@ def _update_projectiles(delta_time):
             continue
 
         _damage_enemy(hit_enemy, _scaled_damage(projectile.damage))
+        if isinstance(projectile, AxeProjectile):
+            axe_level = _player.ability_levels["axe_upgrade"]
+            if axe_level:
+                splash_radius = (48 + axe_level * 12) * _weapon_range_multiplier()
+                splash_damage = _scaled_damage(projectile.damage * (0.25 + axe_level * 0.1))
+                for enemy in list(_active_enemies()):
+                    if enemy is hit_enemy or isinstance(enemy, SupplyChest):
+                        continue
+                    dx = enemy.x - hit_enemy.x
+                    dy = enemy.y - hit_enemy.y
+                    if dx * dx + dy * dy <= (splash_radius + _enemy_hit_radius(enemy)) ** 2:
+                        _damage_enemy(enemy, splash_damage)
 
     _projectiles[:] = surviving_projectiles
 
@@ -798,7 +810,7 @@ def _fire_laser(targets, level):
 
 def _fire_axes(targets):
     axe_level = _player.ability_levels["axe_upgrade"]
-    damage = _scaled_damage(_player.axe_damage * (1 + axe_level * 0.2))
+    damage = _player.axe_damage * (1 + axe_level * 0.2)
     for target in targets:
         _projectiles.append(
             AxeProjectile(
@@ -1052,6 +1064,7 @@ def _roll_upgrade_choices():
         if ability_levels[ability_id] < (MAX_REVIVE_LEVEL if ability_id == "revive" else MAX_ABILITY_LEVEL)
         and not (ability_id == "revive" and _revive_used)
         and not (ability_id == "axe_upgrade" and ability_levels["laser"] > 0)
+        and not (ability_id == "laser" and ability_levels["axe_upgrade"] > 0)
     ]
     _upgrade_choices = random.sample(eligible, min(3, len(eligible)))
     if not _upgrade_choices:
