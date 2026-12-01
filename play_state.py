@@ -65,6 +65,7 @@ _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
+_ice_damage_cooldowns = {}
 _companion_timers = []
 _ice_burst_timer = 0.0
 _shuriken_cooldowns = {}
@@ -84,8 +85,8 @@ _revive_used = False
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
-    "ice": ("빙결", "주변 적 빙결"),
-    "shockwave": ("충격파", "주기적 범위 피해"),
+    "ice": ("빙결", "주변 적 빙결 및 주기 피해"),
+    "shockwave": ("충격파", "강한 주기적 범위 피해"),
     "max_health": ("최대 체력", "최대 체력 20 증가"),
     "bomb": ("폭탄", "화면 속 무작위 적에게 투척"),
     "shuriken": ("수리검", "주위를 돌며 공격"),
@@ -111,6 +112,7 @@ def enter():
     global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
+    global _ice_damage_cooldowns
     global _companion_timers
     global _shuriken_cooldowns, _shuriken_image
     global _floor_details, _boss, _boss_clone, _boss_spawned, _recovery_items, _chests, _stage
@@ -148,6 +150,7 @@ def enter():
     _upgrade_choices = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
+    _ice_damage_cooldowns = {}
     _companion_timers = []
     _ice_burst_timer = 0.0
     _shuriken_cooldowns = {}
@@ -376,7 +379,9 @@ def _update_projectiles(delta_time):
                 surviving_projectiles.append(projectile)
             continue
         if isinstance(projectile, BombProjectile):
-            still_active = projectile.update(delta_time, _slimes)
+            bomb_targets = list(_slimes)
+            bomb_targets.extend(boss for boss in (_boss, _boss_clone) if boss is not None)
+            still_active = projectile.update(delta_time, bomb_targets)
         else:
             still_active = projectile.update(delta_time)
         if not still_active:
@@ -910,15 +915,20 @@ def _explode_bomb(bomb):
 
 
 def _fire_bombs(level):
-    visible_slimes = [
+    visible_targets = [
         slime for slime in _slimes
         if 0 <= slime.x - _camera.x <= SCREEN_WIDTH
         and 0 <= slime.y - _camera.y <= SCREEN_HEIGHT
     ]
-    if not visible_slimes:
+    for boss_actor in (_boss, _boss_clone):
+        if (boss_actor is not None
+                and math.hypot(boss_actor.x - _player.x, boss_actor.y - _player.y)
+                <= _effective_attack_range()):
+            visible_targets.append(boss_actor)
+    if not visible_targets:
         return
 
-    targets = random.sample(visible_slimes, min(level, len(visible_slimes)))
+    targets = random.sample(visible_targets, min(level, len(visible_targets)))
     for target in targets:
         drop_x = target.x + random.randint(-72, 72)
         drop_y = min(WORLD_HEIGHT - 1, target.y + random.randint(190, 300))
@@ -938,7 +948,7 @@ def _fire_bombs(level):
 
 def _trigger_shockwave(level):
     radius = int(round((80 + level * 30) * 1.5 * _weapon_range_multiplier()))
-    damage = _scaled_damage(1.0 + level * 0.8)
+    damage = _scaled_damage(1.5 + level * 1.0)
     for enemy in list(_active_enemies()):
         dx = enemy.x - _player.x
         dy = _player.y - enemy.y
@@ -1025,6 +1035,16 @@ def _update_ability_effects(delta_time):
 
     ice_level = _player.ability_levels["ice"]
     if ice_level:
+        for enemy_id in list(_ice_damage_cooldowns):
+            remaining = _ice_damage_cooldowns[enemy_id] - delta_time
+            if remaining <= 0:
+                del _ice_damage_cooldowns[enemy_id]
+            else:
+                _ice_damage_cooldowns[enemy_id] = remaining
+
+        if _ice_burst_timer < ICE_BURST_DURATION:
+            _damage_ice_pulse(ice_level)
+
         _ice_burst_timer += delta_time
         ice_interval = max(
             ICE_BURST_DURATION + ICE_BURST_GAP,
@@ -1034,6 +1054,7 @@ def _update_ability_effects(delta_time):
             _ice_burst_timer %= ice_interval
     else:
         _ice_burst_timer = 0.0
+        _ice_damage_cooldowns.clear()
 
     bomb_level = _player.ability_levels["bomb"]
     if bomb_level:
@@ -1046,7 +1067,7 @@ def _update_ability_effects(delta_time):
     shockwave_level = _player.ability_levels["shockwave"]
     if shockwave_level:
         _shockwave_timer += delta_time
-        shockwave_interval = _skill_cooldown(max(0.65, 3.3 - (shockwave_level - 1) * 0.55))
+        shockwave_interval = _skill_cooldown(max(0.8, 3.0 - (shockwave_level - 1) * 0.4))
         if _shockwave_timer >= shockwave_interval:
             _shockwave_timer = 0.0
             _trigger_shockwave(shockwave_level)
@@ -1058,6 +1079,20 @@ def _update_ability_effects(delta_time):
     companion_level = _player.ability_levels["companion"]
     if companion_level:
         _update_companions(delta_time, companion_level)
+
+
+def _damage_ice_pulse(level):
+    radius = (80 + level * 32) * 1.5 * _weapon_range_multiplier()
+    radius_squared = radius * radius
+    damage = _scaled_damage(1.4 + level * 0.7)
+    for enemy in list(_active_enemies()):
+        if isinstance(enemy, SupplyChest) or id(enemy) in _ice_damage_cooldowns:
+            continue
+        dx = enemy.x - _player.x
+        dy = enemy.y - _player.y
+        if dx * dx + dy * dy <= radius_squared:
+            _damage_enemy(enemy, damage)
+            _ice_damage_cooldowns[id(enemy)] = ICE_BURST_DURATION + ICE_BURST_GAP
 
 
 def _skill_cooldown(base_interval):
