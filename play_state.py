@@ -1,7 +1,7 @@
 import math
 import random
 
-from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE, SDLK_v
+from pico2d import SDLK_1, SDLK_2, SDLK_3, SDLK_DOWN, SDLK_ESCAPE, SDLK_RETURN, SDLK_SPACE, SDLK_UP, SDLK_v
 from pico2d import SDLK_a, SDLK_c, SDLK_d
 from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
@@ -58,6 +58,7 @@ _spawn_timer = 0.0
 _attack_timer = 0.0
 _damage_timer = 0.0
 _game_over = False
+_game_over_choice = 0
 _game_clear = False
 _clear_timer = 0.0
 _level_up_pending = 0
@@ -108,7 +109,7 @@ def enter():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
     global _elapsed, _spawn_timer
-    global _attack_timer, _damage_timer, _game_over, _game_clear, _clear_timer
+    global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _companion_timers
     global _shuriken_cooldowns, _shuriken_image
@@ -138,6 +139,7 @@ def enter():
     _attack_timer = 0.0
     _damage_timer = 0.0
     _game_over = False
+    _game_over_choice = 0
     _game_clear = False
     _clear_timer = 0.0
     _invincible = False
@@ -191,11 +193,29 @@ def exit():
 
 
 def handle_events(event):
-    global _game_over, _invincible, _level_up_pending
+    global _game_over, _game_over_choice, _invincible, _level_up_pending
 
     if event.type == SDL_KEYDOWN:
         was_pressed = event.key in _pressed_keys
         _pressed_keys.add(event.key)
+        if _game_over:
+            if event.key in (SDLK_UP, SDLK_w):
+                _game_over_choice = 0
+            elif event.key in (SDLK_DOWN, SDLK_s):
+                _game_over_choice = 1
+            elif event.key == SDLK_1:
+                _resume_game()
+            elif event.key == SDLK_2:
+                game_framework.change_state(title_state)
+            elif event.key in (SDLK_RETURN, SDLK_SPACE):
+                if _game_over_choice == 0:
+                    _resume_game()
+                else:
+                    game_framework.change_state(title_state)
+            elif event.key == SDLK_ESCAPE:
+                game_framework.change_state(title_state)
+            return
+
         if event.key == SDLK_v and not was_pressed:
             _invincible = not _invincible
         elif event.key == SDLK_c and not was_pressed and not _game_over:
@@ -205,13 +225,19 @@ def handle_events(event):
                 _roll_upgrade_choices()
         elif event.key == SDLK_ESCAPE:
             game_framework.change_state(title_state)
-        elif _game_over and event.key in (SDLK_RETURN, SDLK_SPACE):
-            enter()
         elif _level_up_pending:
             if event.key in (SDLK_1, SDLK_2, SDLK_3):
                 _select_upgrade(event.key - SDLK_1)
     elif event.type == SDL_KEYUP:
         _pressed_keys.discard(event.key)
+
+
+def _resume_game():
+    global _game_over, _damage_timer
+
+    _player.health = _player.max_health
+    _damage_timer = 2.0
+    _game_over = False
 
 
 def update(delta_time):
@@ -1521,11 +1547,30 @@ def _draw_skill_effects():
 
 def _draw_game_over():
     draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 185, filled=True)
-    draw_rectangle(430, 268, 850, 442, 25, 43, 37, 245, filled=True)
-    draw_rectangle(430, 268, 850, 442, 199, 110, 80)
-    pixel_ui.draw_text_center("모험 종료", SCREEN_WIDTH / 2, 370, (244, 139, 102), scale=1.5)
-    pixel_ui.draw_text_center("엔터를 눌러 다시 시작", SCREEN_WIDTH / 2, 326, (226, 218, 172), scale=0.95)
-    pixel_ui.draw_text_center("이스케이프를 눌러 제목 화면으로", SCREEN_WIDTH / 2, 294, (153, 191, 142), scale=0.8)
+    panel_left, panel_bottom = 350, 190
+    panel_right, panel_top = 930, 530
+    draw_rectangle(panel_left, panel_bottom, panel_right, panel_top, 25, 43, 37, 248, filled=True)
+    draw_rectangle(panel_left, panel_bottom, panel_right, panel_top, 199, 110, 80)
+    pixel_ui.draw_text_center("모험 종료", SCREEN_WIDTH / 2, 465, (244, 139, 102), scale=1.5)
+    pixel_ui.draw_text_center(
+        f"레벨 {_player.level}  ·  스테이지 {_stage}",
+        SCREEN_WIDTH / 2,
+        425,
+        (226, 218, 172),
+        scale=0.9,
+    )
+
+    choices = (
+        ("1  이어하기", 300),
+        ("2  타이틀로", 220),
+    )
+    for index, (label, bottom) in enumerate(choices):
+        color = (69, 103, 70) if index == _game_over_choice else (37, 61, 52)
+        border = (255, 215, 104) if index == _game_over_choice else (93, 128, 99)
+        draw_rectangle(430, bottom, 850, bottom + 58, *color, filled=True)
+        draw_rectangle(430, bottom, 850, bottom + 58, *border)
+        pixel_ui.draw_text_center(label, SCREEN_WIDTH / 2, bottom + 29, (244, 239, 213), scale=0.95)
+    pixel_ui.draw_text_center("↑ / ↓ 선택  ·  Enter 확정  ·  Esc 타이틀", SCREEN_WIDTH / 2, 195, (153, 191, 142), scale=0.72)
 
 
 def _draw_game_clear():
