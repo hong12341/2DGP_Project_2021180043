@@ -7,6 +7,7 @@ from pico2d import SDL_KEYDOWN, SDL_KEYUP, SDLK_s, SDLK_w
 from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_image
 
 import camera
+import audio_manager
 from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
 import game_framework
 import pixel_ui
@@ -401,6 +402,7 @@ def _damage_player(amount):
     _damage_timer = 0.55
     if _player.health == 0:
         if _player.ability_levels["revive"] and not _revive_used:
+            audio_manager.play_sound("player_hit")
             _revive_used = True
             _player.x = WORLD_WIDTH / 2
             _player.y = WORLD_HEIGHT / 2
@@ -409,6 +411,9 @@ def _damage_player(amount):
             _camera.follow(_player.x, _player.y)
         else:
             _game_over = True
+            audio_manager.play_sound("player_dead")
+    else:
+        audio_manager.play_sound("player_hit")
 
 
 def _active_enemies():
@@ -669,6 +674,7 @@ def _resolve_slime_overlaps():
 def _damage_slime(slime, damage):
     if slime not in _slimes:
         return
+    audio_manager.play_sound("enemy_hit")
     slime.health -= damage
     if slime.health <= 0:
         _slimes.remove(slime)
@@ -678,6 +684,7 @@ def _damage_slime(slime, damage):
 
 def _damage_enemy(enemy, damage):
     if enemy is _boss or enemy is _boss_clone:
+        audio_manager.play_sound("enemy_hit")
         enemy.health -= damage
         if enemy is _boss:
             _split_vampire_if_needed()
@@ -783,6 +790,7 @@ def _effective_attack_range():
 
 
 def _fire_laser(targets, level):
+    audio_manager.play_sound("laser")
     beam_length = _laser_range(level)
     beam_width = 26 * _weapon_range_multiplier()
     hit_width = 32 * _weapon_range_multiplier()
@@ -809,6 +817,7 @@ def _fire_laser(targets, level):
 
 
 def _fire_axes(targets):
+    audio_manager.play_sound("axe")
     axe_level = _player.ability_levels["axe_upgrade"]
     damage = _player.axe_damage * (1 + axe_level * 0.2)
     for target in targets:
@@ -1018,6 +1027,7 @@ def _update_experience_orbs(delta_time):
             remaining_orbs.append(orb)
             continue
 
+        audio_manager.play_sound("experience_gem")
         _grant_experience(orb.value)
 
     _experience_orbs[:] = remaining_orbs
@@ -1028,6 +1038,7 @@ def _update_experience_orbs(delta_time):
 def _grant_experience(value):
     global _level_up_pending, _upgrade_choices
 
+    starting_level = _player.level
     experience_level = _player.ability_levels["experience_gain"]
     experience_multiplier = 1.0 + experience_level * 0.2
     _player.experience += value * experience_multiplier
@@ -1035,6 +1046,8 @@ def _grant_experience(value):
         _player.experience -= _player.level * 5
         _player.level += 1
         _level_up_pending += 1
+    if _player.level > starting_level:
+        audio_manager.play_sound("level_up")
     if _level_up_pending and not _upgrade_choices:
         _roll_upgrade_choices()
 
@@ -1046,7 +1059,10 @@ def _update_recovery_items(delta_time):
         distance_squared = (_player.x - item.x) ** 2 + (_player.y - item.y) ** 2
         if distance_squared <= item.PICKUP_RADIUS ** 2:
             if isinstance(item, ExperienceVacuumItem):
-                _grant_experience(sum(orb.value for orb in _experience_orbs))
+                total_experience = sum(orb.value for orb in _experience_orbs)
+                if total_experience:
+                    audio_manager.play_sound("experience_gem")
+                    _grant_experience(total_experience)
                 _experience_orbs.clear()
             else:
                 _player.health = min(_player.max_health, _player.health + item.HEAL_AMOUNT)
