@@ -1148,17 +1148,34 @@ def _add_lightning_arc(start_x, start_y, end_x, end_y):
     distance = math.hypot(dx, dy) or 1
     perpendicular_x = -dy / distance
     perpendicular_y = dx / distance
-    segment_count = max(3, min(7, int(distance / 48)))
+    segment_count = max(6, min(15, int(distance / 24)))
+    jitter_limit = min(42, 22 + distance * 0.035)
     points = [(start_x, start_y)]
     for index in range(1, segment_count):
         progress = index / segment_count
-        jitter = random.uniform(-24, 24)
+        side = -1 if index % 2 else 1
+        jitter = side * random.uniform(jitter_limit * 0.35, jitter_limit)
         points.append((
             start_x + dx * progress + perpendicular_x * jitter,
             start_y + dy * progress + perpendicular_y * jitter,
         ))
     points.append((end_x, end_y))
-    _lightning_arcs.append({"points": points, "remaining": 0.18})
+
+    branches = []
+    main_branch_index = max(2, min(segment_count - 2, segment_count // 2))
+    for index in range(2, segment_count - 1):
+        if index != main_branch_index and random.random() > 0.18:
+            continue
+        anchor_x, anchor_y = points[index]
+        direction = random.choice((-1, 1))
+        branch_length = random.uniform(24, 52)
+        kink_x = anchor_x + perpendicular_x * direction * branch_length * 0.55
+        kink_y = anchor_y + perpendicular_y * direction * branch_length * 0.55
+        tip_x = kink_x + perpendicular_x * direction * branch_length * 0.45 + dx / distance * random.uniform(8, 24)
+        tip_y = kink_y + perpendicular_y * direction * branch_length * 0.45 + dy / distance * random.uniform(8, 24)
+        branches.append(((anchor_x, anchor_y), (kink_x, kink_y), (tip_x, tip_y)))
+
+    _lightning_arcs.append({"points": points, "branches": branches, "remaining": 0.18})
 
 
 def _damage_ice_pulse(level):
@@ -1611,15 +1628,15 @@ def _draw_skill_effects():
 
     for arc in _lightning_arcs:
         brightness = max(0.35, arc["remaining"] / 0.18)
-        points = [_camera.world_to_screen(x, y) for x, y in arc["points"]]
-        for start, end in zip(points, points[1:]):
-            draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
-                      35, int(75 + 80 * brightness), 255)
-            draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
-                      int(100 + 100 * brightness), int(190 + 60 * brightness), 255)
-        for impact_x, impact_y in (points[0], points[-1]):
-            draw_circle(int(impact_x), int(impact_y), 7, 42, 133, 255, 180, True)
-            draw_circle(int(impact_x), int(impact_y), 3, 195, 239, 255, 240, True)
+        for bolt in (arc["points"], *arc["branches"]):
+            points = [_camera.world_to_screen(x, y) for x, y in bolt]
+            for start, end in zip(points, points[1:]):
+                draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
+                          20, int(65 + 75 * brightness), 255)
+                draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
+                          int(65 + 110 * brightness), int(155 + 75 * brightness), 255)
+                draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
+                          int(160 + 85 * brightness), int(220 + 35 * brightness), 255)
 
     for boss_actor in (_boss, _boss_clone):
         if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
