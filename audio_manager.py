@@ -16,6 +16,8 @@ _SOUND_CONFIG = {
 _sounds = {}
 _last_played = {}
 _title_music = None
+_game_music = None
+_game_music_playing = False
 _pico2d_runtime = pico2d.open_canvas.__globals__
 
 
@@ -73,3 +75,31 @@ def start_title_music():
 def stop_title_music():
     if _title_music not in (None, False):
         _title_music.stop()
+
+
+def start_game_music():
+    global _game_music, _game_music_playing
+
+    if not _audio_is_available():
+        return False
+    if _game_music is None:
+        try:
+            _game_music = pico2d.load_music(asset_path("InGameBGM.wav"))
+            _game_music.set_volume(32)
+        except (OSError, RuntimeError):
+            _game_music = False
+            return False
+    if _game_music is False:
+        return False
+    if not _game_music_playing:
+        _game_music.repeat_play()
+        _game_music_playing = True
+    return True
+
+
+def stop_game_music():
+    global _game_music_playing
+
+    if _game_music not in (None, False) and _game_music_playing:
+        _game_music.stop()
+    _game_music_playing = False

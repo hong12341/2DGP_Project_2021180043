@@ -169,12 +169,14 @@ def enter():
          random.randint(12, 38), random.randint(5, 17), random.choice((0, 1)))
         for _ in range(520)
     ]
+    audio_manager.start_game_music()
 
 
 def exit():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
     global _boss, _recovery_items, _chests
+    audio_manager.stop_game_music()
     _player = None
     _camera = None
     _slimes = []
