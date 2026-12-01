@@ -17,11 +17,16 @@ _SOUND_CONFIG = {
 _sounds = {}
 _last_played = {}
 _title_music = None
+_pico2d_runtime = pico2d.open_canvas.__globals__
+
+
+def _audio_is_available():
+    return bool(_pico2d_runtime.get("audio_on", getattr(pico2d, "audio_on", True)))
 
 
 def play_sound(sound_id):
     config = _SOUND_CONFIG.get(sound_id)
-    if config is None or not getattr(pico2d, "audio_on", True):
+    if config is None or not _audio_is_available():
         return False
 
     filename, volume, minimum_interval = config
@@ -50,7 +55,7 @@ def play_sound(sound_id):
 def start_title_music():
     global _title_music
 
-    if not getattr(pico2d, "audio_on", True):
+    if not _audio_is_available():
         return False
     if _title_music is None:
         try:
