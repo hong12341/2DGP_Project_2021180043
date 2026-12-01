@@ -85,7 +85,7 @@ def start_game_music():
     if _game_music is None:
         try:
             _game_music = pico2d.load_music(asset_path("InGameBGM.wav"))
-            _game_music.set_volume(32)
+            _game_music.set_volume(40)
         except (OSError, RuntimeError):
             _game_music = False
             return False
