@@ -471,6 +471,8 @@ def _split_vampire_if_needed():
     _boss_clone.animation_time = _boss.animation_time
     _boss_clone.pattern_timer = _boss.pattern_timer
     _boss_clone.pattern_index = _boss.pattern_index
+    _boss_clone.drain_timer = _boss.drain_timer + VampireBoss.DRAIN_INTERVAL * 0.5
+    _boss_clone.bat_sweep_index = _boss.bat_sweep_index + 1
     _boss_clone.split_triggered = True
 
 
@@ -522,6 +524,35 @@ def _update_boss_actor(boss_actor, delta_time):
                 "duration": 0.9,
                 "triggered": False,
             })
+        elif event == "root_barrage":
+            dx = event_x - boss_actor.x
+            dy = event_y - boss_actor.y
+            length = math.hypot(dx, dy) or 1
+            perpendicular_x = -dy / length
+            perpendicular_y = dx / length
+            safe_index = boss_actor.pattern_index % 7
+            for index in range(7):
+                if index == safe_index:
+                    continue
+                offset = (index - 3) * 150
+                _root_bursts.append({
+                    "x": event_x + perpendicular_x * offset,
+                    "y": event_y + perpendicular_y * offset,
+                    "radius": 78,
+                    "remaining": 0.85,
+                    "duration": 0.85,
+                    "triggered": False,
+                })
+        elif event == "world_tree_awaken":
+            _world_poison_margin = min(430.0, _world_poison_margin + 70)
+            _skill_rings.append({
+                "x": event_x,
+                "y": event_y,
+                "radius": 320,
+                "remaining": 1.0,
+                "duration": 1.0,
+                "color": (126, 223, 101),
+            })
         elif event == "world_summon":
             _summon_world_minions(event_x, event_y)
             _skill_rings.append({
@@ -551,7 +582,7 @@ def _update_boss_actor(boss_actor, delta_time):
     distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
     if distance < 108 and not getattr(boss_actor, "is_jumping", False):
         if isinstance(boss_actor, WorldTreeBoss):
-            _damage_player(12)
+            _damage_player(15 if boss_actor.phase_two else 12)
         elif isinstance(boss_actor, VampireBoss):
             _damage_player(14)
         else:
@@ -1568,7 +1599,7 @@ def draw():
         _draw_level_up()
 
 
-def _spawn_vampire_bat_swarm(orientation):
+def _spawn_vampire_bat_swarm(orientation, safe_lane=4):
     lane_count = 9
     bat_spacing = 56
     bats_per_line = math.ceil((WORLD_WIDTH + 80) / bat_spacing)
@@ -1576,41 +1607,51 @@ def _spawn_vampire_bat_swarm(orientation):
     lane_spacing_x = (WORLD_WIDTH - 240) / (lane_count - 1)
     if orientation == "horizontal":
         for lane in range(lane_count):
+            if lane == safe_lane:
+                continue
             y = 120 + lane * lane_spacing_y
             for bat_index in range(bats_per_line):
                 x = -80 + bat_index * bat_spacing
-                _projectiles.append(BossBatProjectile(x, y, 1, 0, speed=1500))
+                _projectiles.append(BossBatProjectile(x, y, 1, 0, speed=760))
     elif orientation == "vertical":
         for lane in range(lane_count):
+            if lane == safe_lane:
+                continue
             x = 120 + lane * lane_spacing_x
             for bat_index in range(bats_per_line):
                 y = WORLD_HEIGHT + 80 - bat_index * bat_spacing
-                _projectiles.append(BossBatProjectile(x, y, 0, -1, speed=1500))
+                _projectiles.append(BossBatProjectile(x, y, 0, -1, speed=760))
 
 
 def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
     global _world_poison_margin
 
     if event == "bat_swarm":
-        _spawn_vampire_bat_swarm(event_x)
+        _spawn_vampire_bat_swarm(event_x, boss_actor.bat_safe_lane)
     elif event == "blood_barrage":
-        angle_to_player = math.atan2(_player.y - event_y, _player.x - event_x)
-        for index in range(7):
-            spread = (index - 3) * 0.14
-            angle = angle_to_player + spread
+        projectile_count = 24
+        gap_center = boss_actor.blood_barrage_gap
+        for index in range(projectile_count):
+            gap_distance = min(
+                (index - gap_center) % projectile_count,
+                (gap_center - index) % projectile_count,
+            )
+            if gap_distance <= 1:
+                continue
+            angle = math.tau * index / projectile_count
             _projectiles.append(BloodProjectile(
                 event_x,
                 event_y,
                 math.cos(angle),
                 math.sin(angle),
-                speed=300,
+                speed=265,
             ))
         _skill_rings.append({
             "x": event_x,
             "y": event_y,
-            "radius": 64,
-            "remaining": 0.35,
-            "duration": 0.35,
+            "radius": 105,
+            "remaining": 0.42,
+            "duration": 0.42,
             "color": (208, 54, 75),
         })
     elif event == "poison_phase":

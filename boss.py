@@ -168,8 +168,10 @@ class VampireBoss:
     FRAME_WIDTH = 128
     FRAME_HEIGHT = 160
     FRAME_RATE = 6
-    MAX_HEALTH = 480
-    PATTERN_INTERVAL = 6.5
+    MAX_HEALTH = 720
+    PATTERN_INTERVAL = 6.0
+    DRAIN_INTERVAL = 24.0
+    BLOOD_BARRAGE_INTERVAL = 0.55
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("vampire_boss_sheet.png"))
@@ -178,12 +180,19 @@ class VampireBoss:
         self.health = self.MAX_HEALTH
         self.animation_time = 0.0
         self.facing_left = False
-        self.pattern_timer = 3.5
+        self.pattern_timer = 3.0
         self.pattern_index = 0
         self.motion_state = "idle"
         self.split_triggered = False
         self.drain_remaining = 0.0
         self.drain_tick = 0.0
+        self.drain_timer = 12.0
+        self.blood_barrage_remaining = 0
+        self.blood_barrage_timer = 0.0
+        self.blood_barrage_shot = 0
+        self.blood_barrage_gap = 0
+        self.bat_safe_lane = 4
+        self.bat_sweep_index = 0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
@@ -199,22 +208,42 @@ class VampireBoss:
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
             self.pattern_timer = self.PATTERN_INTERVAL
-            pattern = self.pattern_index % 3
+            pattern = self.pattern_index % 2
             if pattern == 0:
                 orientation = ("horizontal", "vertical")[
-                    (self.pattern_index // 3) % 2
+                    self.bat_sweep_index % 2
                 ]
+                target_coordinate = target_y if orientation == "horizontal" else target_x
+                lane_spacing = (WORLD_HEIGHT - 240) / 8
+                nearest_lane = round((target_coordinate - 120) / lane_spacing)
+                lane_shift = self.bat_sweep_index % 3 - 1
+                self.bat_safe_lane = max(1, min(7, nearest_lane + lane_shift))
+                self.bat_sweep_index += 1
                 events.append(("bat_swarm", orientation, self.y))
                 self.motion_state = "bat_swarm"
-            elif pattern == 1:
-                events.append(("blood_drain", self.x, self.y))
-                self.motion_state = "blood_drain"
             else:
-                events.append(("blood_barrage", self.x, self.y))
+                self.blood_barrage_remaining = 3
+                self.blood_barrage_timer = 0.0
                 self.motion_state = "blood_barrage"
             self.pattern_index += 1
         elif self.pattern_timer < self.PATTERN_INTERVAL - 1.2:
             self.motion_state = "idle"
+
+        if self.blood_barrage_remaining:
+            self.blood_barrage_timer -= delta_time
+            if self.blood_barrage_timer <= 0:
+                self.blood_barrage_shot = 3 - self.blood_barrage_remaining
+                self.blood_barrage_gap = (
+                    self.pattern_index * 5 + self.blood_barrage_shot * 7
+                ) % 24
+                events.append(("blood_barrage", self.x, self.y))
+                self.blood_barrage_remaining -= 1
+                self.blood_barrage_timer = self.BLOOD_BARRAGE_INTERVAL
+
+        self.drain_timer -= delta_time
+        if self.drain_timer <= 0:
+            events.append(("blood_drain", self.x, self.y))
+            self.drain_timer = self.DRAIN_INTERVAL
 
         return events
 
@@ -250,8 +279,8 @@ class VampireBoss:
 class WorldTreeBoss:
     FRAME_SIZE = 160
     FRAME_RATE = 5
-    MAX_HEALTH = 650
-    PATTERN_INTERVAL = 4.0
+    MAX_HEALTH = 1300
+    PATTERN_INTERVAL = 5.0
     SUMMON_INTERVAL = 4.0
 
     def __init__(self, x, y):
@@ -265,24 +294,34 @@ class WorldTreeBoss:
         self.summon_timer = self.SUMMON_INTERVAL
         self.pattern_index = 0
         self.motion_state = "idle"
+        self.phase_two = False
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
         events = []
+        if not self.phase_two and self.health <= self.MAX_HEALTH * 0.5:
+            self.phase_two = True
+            self.pattern_timer = min(self.pattern_timer, 1.2)
+            events.append(("world_tree_awaken", self.x, self.y))
+
         self.summon_timer -= delta_time
         if self.summon_timer <= 0:
-            self.summon_timer = self.SUMMON_INTERVAL
+            self.summon_timer = 3.2 if self.phase_two else self.SUMMON_INTERVAL
             events.append(("world_summon", self.x, self.y))
 
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
-            self.pattern_timer = self.PATTERN_INTERVAL
-            if self.pattern_index % 2 == 0:
+            self.pattern_timer = 3.4 if self.phase_two else self.PATTERN_INTERVAL
+            pattern = self.pattern_index % 3
+            if pattern == 0:
                 events.append(("root_burst", target_x, target_y))
                 self.motion_state = "root_burst"
-            else:
+            elif pattern == 1:
                 events.append(("poison_phase", self.x, self.y))
                 self.motion_state = "poison"
+            else:
+                events.append(("root_barrage", target_x, target_y))
+                self.motion_state = "root_barrage"
             self.pattern_index += 1
         elif self.pattern_timer < self.PATTERN_INTERVAL - 1.0:
             self.motion_state = "idle"
