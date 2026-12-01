@@ -89,7 +89,7 @@ _UPGRADE_INFO = {
     "shuriken": ("수리검", "주위를 돌며 공격"),
     "magnet": ("자석", "경험치 획득 범위 증가"),
     "attack_power": ("공격력", "모든 공격 피해 증가"),
-    "axe_upgrade": ("도끼 강화", "도끼 수·피해와 스플래시 강화"),
+    "axe_upgrade": ("도끼 강화", "도끼 수·피해와 주변 적 피해 강화"),
     "experience_gain": ("경험치 획득량", "획득 경험치 20% 증가"),
     "cooldown_reduction": ("재사용 감소", "주기형 기술 대기시간 감소"),
     "attack_speed": ("공격 속도", "기본 공격 간격 감소"),
