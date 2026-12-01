@@ -674,7 +674,6 @@ def _resolve_slime_overlaps():
 def _damage_slime(slime, damage):
     if slime not in _slimes:
         return
-    audio_manager.play_sound("enemy_hit")
     slime.health -= damage
     if slime.health <= 0:
         _slimes.remove(slime)
@@ -684,7 +683,6 @@ def _damage_slime(slime, damage):
 
 def _damage_enemy(enemy, damage):
     if enemy is _boss or enemy is _boss_clone:
-        audio_manager.play_sound("enemy_hit")
         enemy.health -= damage
         if enemy is _boss:
             _split_vampire_if_needed()

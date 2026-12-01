@@ -8,7 +8,6 @@ from game_config import asset_path
 _SOUND_CONFIG = {
     "laser": ("LaserSound.wav", 40, 0.12),
     "axe": ("Shoot.WAV", 62, 0.1),
-    "enemy_hit": ("HitSound.WAV", 52, 0.12),
     "player_hit": ("PlayerHitSound.ogg", 70, 0.45),
     "player_dead": ("PlayerDeadSound.mp3", 78, 0.0),
     "experience_gem": ("ExperienceGemSound.wav", 58, 0.08),
