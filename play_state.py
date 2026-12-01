@@ -67,6 +67,8 @@ _level_up_pending = 0
 _upgrade_choices = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
+_lightning_timer = 0.0
+_lightning_arcs = []
 _ice_damage_cooldowns = {}
 _companion_timers = []
 _ice_burst_timer = 0.0
@@ -87,6 +89,7 @@ _revive_used = False
 
 _UPGRADE_INFO = {
     "laser": ("레이저", "기본공격이 레이저광선으로 변경 (관통)"),
+    "chain_lightning": ("연쇄 번개", "번개가 가까운 적에게 연속 전이"),
     "ice": ("빙결", "주변 적 빙결 및 주기 피해"),
     "shockwave": ("충격파", "강한 주기적 범위 피해"),
     "max_health": ("최대 체력", "최대 체력 20 증가"),
@@ -114,6 +117,7 @@ def enter():
     global _elapsed, _spawn_timer
     global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear, _clear_timer
     global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
+    global _lightning_timer, _lightning_arcs
     global _ice_damage_cooldowns
     global _companion_timers
     global _shuriken_cooldowns, _shuriken_image
@@ -152,6 +156,8 @@ def enter():
     _upgrade_choices = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
+    _lightning_timer = 0.0
+    _lightning_arcs = []
     _ice_damage_cooldowns = {}
     _companion_timers = []
     _ice_burst_timer = 0.0
@@ -1026,11 +1032,22 @@ def _update_companions(delta_time, level):
 
 def _update_ability_effects(delta_time):
     global _bomb_timer, _shockwave_timer, _ice_burst_timer
+    global _lightning_timer, _lightning_arcs
 
     _laser_beams[:] = [beam for beam in _laser_beams if beam.update(delta_time)]
+    for arc in _lightning_arcs:
+        arc["remaining"] -= delta_time
+    _lightning_arcs[:] = [arc for arc in _lightning_arcs if arc["remaining"] > 0]
     for ring in _skill_rings:
         ring["remaining"] -= delta_time
     _skill_rings[:] = [ring for ring in _skill_rings if ring["remaining"] > 0]
+
+    lightning_level = _player.ability_levels["chain_lightning"]
+    if lightning_level:
+        _lightning_timer += delta_time
+        lightning_interval = _skill_cooldown(max(1.6, 4.2 - (lightning_level - 1) * 0.55))
+        if _lightning_timer >= lightning_interval and _fire_chain_lightning(lightning_level):
+            _lightning_timer = 0.0
 
     ice_level = _player.ability_levels["ice"]
     if ice_level:
@@ -1078,6 +1095,70 @@ def _update_ability_effects(delta_time):
     companion_level = _player.ability_levels["companion"]
     if companion_level:
         _update_companions(delta_time, companion_level)
+
+
+def _fire_chain_lightning(level):
+    candidates = [enemy for enemy in _active_enemies() if not isinstance(enemy, SupplyChest)]
+    if not candidates:
+        return False
+
+    range_multiplier = _weapon_range_multiplier()
+    start_range = (480 + level * 35) * range_multiplier
+    first_target = min(
+        candidates,
+        key=lambda enemy: (enemy.x - _player.x) ** 2 + (enemy.y - _player.y) ** 2,
+    )
+    if (first_target.x - _player.x) ** 2 + (first_target.y - _player.y) ** 2 > start_range ** 2:
+        return False
+
+    max_targets = 2 + level
+    jump_range = (190 + level * 32) * range_multiplier
+    hit_targets = set()
+    source_x, source_y = _player.x, _player.y
+    current_target = first_target
+    for chain_index in range(max_targets):
+        if current_target is None or id(current_target) in hit_targets:
+            break
+
+        _add_lightning_arc(source_x, source_y, current_target.x, current_target.y)
+        damage = _scaled_damage((3.0 + level * 1.25) * (0.82 ** chain_index))
+        _damage_enemy(current_target, damage)
+        hit_targets.add(id(current_target))
+        source_x, source_y = current_target.x, current_target.y
+
+        remaining_targets = [
+            enemy for enemy in _active_enemies()
+            if not isinstance(enemy, SupplyChest) and id(enemy) not in hit_targets
+        ]
+        current_target = min(
+            remaining_targets,
+            key=lambda enemy: (enemy.x - source_x) ** 2 + (enemy.y - source_y) ** 2,
+            default=None,
+        )
+        if (current_target is not None
+                and (current_target.x - source_x) ** 2 + (current_target.y - source_y) ** 2 > jump_range ** 2):
+            current_target = None
+
+    return bool(hit_targets)
+
+
+def _add_lightning_arc(start_x, start_y, end_x, end_y):
+    dx = end_x - start_x
+    dy = end_y - start_y
+    distance = math.hypot(dx, dy) or 1
+    perpendicular_x = -dy / distance
+    perpendicular_y = dx / distance
+    segment_count = max(3, min(7, int(distance / 48)))
+    points = [(start_x, start_y)]
+    for index in range(1, segment_count):
+        progress = index / segment_count
+        jitter = random.uniform(-24, 24)
+        points.append((
+            start_x + dx * progress + perpendicular_x * jitter,
+            start_y + dy * progress + perpendicular_y * jitter,
+        ))
+    points.append((end_x, end_y))
+    _lightning_arcs.append({"points": points, "remaining": 0.18})
 
 
 def _damage_ice_pulse(level):
@@ -1527,6 +1608,18 @@ def _draw_skill_effects():
         radius = max(2, int(round(ring["radius"] * progress)))
         screen_x, screen_y = _camera.world_to_screen(ring["x"], ring["y"])
         draw_circle(int(round(screen_x)), int(round(screen_y)), radius, *ring["color"], 220)
+
+    for arc in _lightning_arcs:
+        brightness = max(0.35, arc["remaining"] / 0.18)
+        points = [_camera.world_to_screen(x, y) for x, y in arc["points"]]
+        for start, end in zip(points, points[1:]):
+            draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
+                      35, int(75 + 80 * brightness), 255)
+            draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
+                      int(100 + 100 * brightness), int(190 + 60 * brightness), 255)
+        for impact_x, impact_y in (points[0], points[-1]):
+            draw_circle(int(impact_x), int(impact_y), 7, 42, 133, 255, 180, True)
+            draw_circle(int(impact_x), int(impact_y), 3, 195, 239, 255, 240, True)
 
     for boss_actor in (_boss, _boss_clone):
         if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:

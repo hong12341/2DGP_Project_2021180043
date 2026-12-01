@@ -11,6 +11,7 @@ class Player:
     ATTACK_RANGE = 360
     ABILITY_IDS = (
         "laser",
+        "chain_lightning",
         "ice",
         "shockwave",
         "max_health",

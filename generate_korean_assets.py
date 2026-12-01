@@ -89,6 +89,14 @@ def _save_skill_icons():
     draw.polygon(((7, 32), (15, 25), (15, 39)), fill=(162, 255, 255, 255))
     icons["laser"] = image
 
+    image, draw = _icon_base((71, 156, 255))
+    draw.line(((37, 7), (24, 31), (35, 31), (27, 56)), fill=(28, 91, 220), width=11, joint="curve")
+    draw.line(((37, 7), (24, 31), (35, 31), (27, 56)), fill=(126, 207, 255), width=6, joint="curve")
+    draw.line(((28, 28), (13, 23), (8, 15)), fill=(82, 178, 255), width=4, joint="curve")
+    draw.line(((32, 33), (47, 29), (56, 20)), fill=(82, 178, 255), width=4, joint="curve")
+    draw.line(((30, 43), (18, 49), (12, 57)), fill=(82, 178, 255), width=4, joint="curve")
+    icons["chain_lightning"] = image
+
     image, draw = _icon_base((82, 196, 255))
     draw.polygon(((32, 8), (38, 23), (53, 15), (43, 30), (57, 36), (40, 39), (46, 55), (32, 44), (19, 56), (24, 39), (8, 34), (24, 28), (18, 13)), fill=(80, 196, 255))
     draw.polygon(((32, 17), (36, 29), (46, 25), (39, 34), (47, 39), (35, 38), (32, 48), (28, 38), (17, 38), (26, 32), (23, 23), (31, 29)), fill=(205, 248, 255))
@@ -218,7 +226,7 @@ def main():
     _make_font_atlas()
     _make_korean_screens()
     _save_skill_icons()
-    print("Korean font atlas, screens, and nineteen skill icons created")
+    print("Korean font atlas, screens, and twenty skill icons created")
 
 
 if __name__ == "__main__":
