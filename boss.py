@@ -168,7 +168,7 @@ class VampireBoss:
     FRAME_WIDTH = 128
     FRAME_HEIGHT = 160
     FRAME_RATE = 6
-    MAX_HEALTH = 720
+    MAX_HEALTH = 1000
     PATTERN_INTERVAL = 6.0
     DRAIN_INTERVAL = 24.0
     BLOOD_BARRAGE_INTERVAL = 0.55
@@ -279,7 +279,7 @@ class VampireBoss:
 class WorldTreeBoss:
     FRAME_SIZE = 160
     FRAME_RATE = 5
-    MAX_HEALTH = 1300
+    MAX_HEALTH = 2700
     PATTERN_INTERVAL = 5.0
     SUMMON_INTERVAL = 4.0
 
@@ -295,9 +295,11 @@ class WorldTreeBoss:
         self.pattern_index = 0
         self.motion_state = "idle"
         self.phase_two = False
+        self.fight_elapsed = 0.0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
+        self.fight_elapsed += delta_time
         events = []
         if not self.phase_two and self.health <= self.MAX_HEALTH * 0.5:
             self.phase_two = True

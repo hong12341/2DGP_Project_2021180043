@@ -38,12 +38,14 @@ DRAIN_BREAK_RANGE_MULTIPLIER = 1.75
 ICE_BURST_DURATION = 0.38
 ICE_BURST_GAP = 0.25
 HEALTH_REGEN_PER_SECOND = 0.005
-BOSS_LEVEL_REQUIREMENTS = (10, 20, 30)
+BOSS_LEVEL_REQUIREMENTS = (10, 25, 40)
 BOSS_JUMP_DAMAGE = 25
 BOSS_JUMP_RADIUS = 105
 BOSS_PULSE_DAMAGE = 12
 BOSS_PULSE_RADIUS = 220
 CHEST_COUNT = 8
+WORLD_TREE_POISON_CENTER_SECONDS = 90.0
+WORLD_TREE_POISON_MAX_MARGIN = WORLD_WIDTH / 2 - 120
 
 _player = None
 _camera = None
@@ -575,7 +577,6 @@ def _update_boss_actor(boss_actor, delta_time):
                     "triggered": False,
                 })
         elif event == "world_tree_awaken":
-            _world_poison_margin = min(430.0, _world_poison_margin + 70)
             _skill_rings.append({
                 "x": event_x,
                 "y": event_y,
@@ -594,8 +595,6 @@ def _update_boss_actor(boss_actor, delta_time):
                 "duration": 0.8,
                 "color": (125, 208, 98),
             })
-        elif event == "poison_phase":
-            _world_poison_margin = min(430.0, _world_poison_margin + 180)
 
     if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
         drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
@@ -1734,8 +1733,6 @@ def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
             "duration": 0.42,
             "color": (208, 54, 75),
         })
-    elif event == "poison_phase":
-        _world_poison_margin = min(430.0, _world_poison_margin + 90)
 
 
 def _summon_world_minions(x, y):
@@ -1763,9 +1760,9 @@ def _update_world_tree_patterns(delta_time):
     global _world_poison_margin
 
     if isinstance(_boss, WorldTreeBoss):
-        health_ratio = max(0.0, _boss.health / _boss.MAX_HEALTH)
-        target_margin = min(430.0, (1.0 - health_ratio) * 340.0 + _elapsed * 0.84)
-        _world_poison_margin = min(target_margin, 430.0)
+        poison_progress = min(1.0, _boss.fight_elapsed / WORLD_TREE_POISON_CENTER_SECONDS)
+        target_margin = WORLD_TREE_POISON_MAX_MARGIN * poison_progress
+        _world_poison_margin = target_margin
 
         if (_player.x < _world_poison_margin or
             _player.x > WORLD_WIDTH - _world_poison_margin or
