@@ -8,7 +8,7 @@ from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_im
 
 import camera
 import audio_manager
-from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile, WorldTreeSeedProjectile
+from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile, WorldRootProjectile
 import game_framework
 import pixel_ui
 
@@ -59,6 +59,7 @@ _elapsed = 0.0
 _spawn_timer = 0.0
 _attack_timer = 0.0
 _damage_timer = 0.0
+_root_snare_remaining = 0.0
 _game_over = False
 _game_over_choice = 0
 _game_clear = False
@@ -115,7 +116,7 @@ def enter():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
     global _elapsed, _spawn_timer
-    global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear
+    global _attack_timer, _damage_timer, _root_snare_remaining, _game_over, _game_over_choice, _game_clear
     global _level_up_pending, _upgrade_choices, _upgrade_history, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _lightning_timer, _lightning_arcs
     global _ice_damage_cooldowns
@@ -146,6 +147,7 @@ def enter():
     _spawn_timer = 0.0
     _attack_timer = 0.0
     _damage_timer = 0.0
+    _root_snare_remaining = 0.0
     _game_over = False
     _game_over_choice = 0
     _game_clear = False
@@ -257,7 +259,7 @@ def _resume_game():
 
 def update(delta_time):
     global _elapsed, _spawn_timer, _attack_timer, _damage_timer
-    global _game_over, _game_clear
+    global _game_over, _game_clear, _root_snare_remaining
 
     if _game_clear:
         return
@@ -270,7 +272,8 @@ def update(delta_time):
         _spawn_timer += delta_time
     _attack_timer += delta_time
     _damage_timer = max(0.0, _damage_timer - delta_time)
-    _player.update(delta_time, _pressed_keys)
+    _root_snare_remaining = max(0.0, _root_snare_remaining - delta_time)
+    _player.update(delta_time, set() if _root_snare_remaining > 0 else _pressed_keys)
     _regenerate_player_health(delta_time)
     _camera.follow(_player.x, _player.y)
 
@@ -368,15 +371,20 @@ def update(delta_time):
 
 
 def _update_projectiles(delta_time):
+    global _root_snare_remaining
+
     surviving_projectiles = []
     for projectile in _projectiles:
-        if isinstance(projectile, (BossBatProjectile, BloodProjectile, WorldTreeSeedProjectile)):
+        if isinstance(projectile, (BossBatProjectile, BloodProjectile, WorldRootProjectile)):
             still_active = projectile.update(delta_time)
             if still_active:
                 player_dx = _player.x - projectile.x
                 player_dy = _player.y - projectile.y
                 if player_dx * player_dx + player_dy * player_dy < 42 ** 2:
+                    can_snare = not _invincible and _damage_timer <= 0 and not _game_over
                     _damage_player(getattr(projectile, "damage", projectile.DAMAGE))
+                    if isinstance(projectile, WorldRootProjectile) and can_snare:
+                        _root_snare_remaining = max(_root_snare_remaining, projectile.snare_duration)
                     still_active = False
             if still_active:
                 surviving_projectiles.append(projectile)
@@ -542,8 +550,10 @@ def _update_boss_actor(boss_actor, delta_time):
             _damage_boss_landing(event_x, event_y)
         elif event == "pulse":
             _damage_boss_pulse(event_x, event_y)
-        elif event in ("bat_swarm", "blood_barrage", "seed_volley"):
+        elif event in ("bat_swarm", "blood_barrage"):
             _apply_boss_pattern(event, event_x, event_y, boss_actor)
+        elif event == "root_bind":
+            _spawn_world_root_bind(boss_actor)
         elif event == "blood_drain":
             drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
             if drain_distance <= _effective_attack_range():
@@ -1575,6 +1585,21 @@ def _draw_poison_cloud():
 def _draw_skill_effects():
     global _shuriken_image
 
+    if _root_snare_remaining > 0:
+        screen_x, screen_y = _camera.world_to_screen(_player.x, _player.y)
+        phase = _elapsed * 5.0
+        for loop_index, radius in enumerate((26, 34, 29)):
+            points = []
+            for point_index in range(13):
+                angle = math.tau * point_index / 12 + phase + loop_index * 1.7
+                x = screen_x + math.cos(angle) * radius
+                y = screen_y + math.sin(angle) * radius * 0.62
+                points.append((int(round(x)), int(round(y))))
+            for start, end in zip(points, points[1:]):
+                draw_line(start[0], start[1], end[0], end[1], 91, 132, 48)
+                if loop_index == 1:
+                    draw_line(start[0], start[1] - 2, end[0], end[1] - 2, 157, 194, 75)
+
     ice_level = _player.ability_levels["ice"]
     burst_age = _ice_burst_timer
     burst_duration = ICE_BURST_DURATION
@@ -1878,22 +1903,31 @@ def _spawn_vampire_bat_swarm(orientation, safe_lane=4):
                 _projectiles.append(BossBatProjectile(x, y, 0, -1, speed=760))
 
 
-def _spawn_world_seed_volley(boss_actor):
-    angle_to_player = math.atan2(_player.y - boss_actor.y, _player.x - boss_actor.x)
-    projectile_count = 7 if boss_actor.phase_two else 5
-    center_index = projectile_count // 2
-    spread_step = 0.16 if boss_actor.phase_two else 0.19
-    for index in range(projectile_count):
-        spread = (index - center_index) * spread_step
-        angle = angle_to_player + spread
-        _projectiles.append(WorldTreeSeedProjectile(
+def _spawn_world_root_bind(boss_actor):
+    dx = _player.x - boss_actor.x
+    dy = _player.y - boss_actor.y
+    distance = math.hypot(dx, dy) or 1
+    perpendicular_x = -dy / distance
+    perpendicular_y = dx / distance
+    target_offsets = (-64, 0, 64) if boss_actor.phase_two else (0,)
+    for offset in target_offsets:
+        _projectiles.append(WorldRootProjectile(
             boss_actor.x,
             boss_actor.y,
-            math.cos(angle),
-            math.sin(angle),
-            speed=390 if boss_actor.phase_two else 330,
-            damage=18 if boss_actor.phase_two else 14,
+            _player.x + perpendicular_x * offset,
+            _player.y + perpendicular_y * offset,
+            speed=340 if boss_actor.phase_two else 300,
+            damage=22 if boss_actor.phase_two else 18,
+            snare_duration=1.6 if boss_actor.phase_two else 1.35,
         ))
+    _skill_rings.append({
+        "x": boss_actor.x,
+        "y": boss_actor.y,
+        "radius": 115,
+        "remaining": 0.3,
+        "duration": 0.3,
+        "color": (145, 221, 88),
+    })
 
 
 def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
@@ -1926,16 +1960,6 @@ def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
             "remaining": 0.42,
             "duration": 0.42,
             "color": (208, 54, 75),
-        })
-    elif event == "seed_volley":
-        _spawn_world_seed_volley(boss_actor)
-        _skill_rings.append({
-            "x": event_x,
-            "y": event_y,
-            "radius": 95,
-            "remaining": 0.32,
-            "duration": 0.32,
-            "color": (145, 221, 88),
         })
 
 

@@ -283,7 +283,7 @@ class WorldTreeBoss:
     PATTERN_INTERVAL = 5.0
     SUMMON_INTERVAL = 4.0
     THORN_INTERVAL = 7.5
-    SEED_VOLLEY_INTERVAL = 10.0
+    ROOT_BIND_INTERVAL = 9.0
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("world_tree_boss_sheet.png"))
@@ -299,7 +299,7 @@ class WorldTreeBoss:
         self.phase_two = False
         self.fight_elapsed = 0.0
         self.thorn_timer = 4.0
-        self.seed_volley_timer = 8.0
+        self.root_bind_timer = 6.0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
@@ -320,10 +320,10 @@ class WorldTreeBoss:
             self.thorn_timer = 5.5 if self.phase_two else self.THORN_INTERVAL
             events.append(("thorn_strike", target_x, target_y))
 
-        self.seed_volley_timer -= delta_time
-        if self.seed_volley_timer <= 0:
-            self.seed_volley_timer = 7.0 if self.phase_two else self.SEED_VOLLEY_INTERVAL
-            events.append(("seed_volley", target_x, target_y))
+        self.root_bind_timer -= delta_time
+        if self.root_bind_timer <= 0:
+            self.root_bind_timer = 6.5 if self.phase_two else self.ROOT_BIND_INTERVAL
+            events.append(("root_bind", target_x, target_y))
 
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
@@ -430,17 +430,22 @@ class BloodProjectile:
         draw_circle(x - 2, y + 2, 4, 255, 104, 115, 245, True)
 
 
-class WorldTreeSeedProjectile:
-    DAMAGE = 14
-    RADIUS = 13
+class WorldRootProjectile:
+    DAMAGE = 18
+    RADIUS = 15
+    SNARE_DURATION = 1.35
 
-    def __init__(self, x, y, direction_x, direction_y, speed=330, damage=None):
+    def __init__(self, x, y, target_x, target_y, speed=340, damage=None, snare_duration=None):
+        dx = target_x - x
+        dy = target_y - y
+        distance = math.hypot(dx, dy) or 1
         self.x = x
         self.y = y
-        self.direction_x = direction_x
-        self.direction_y = direction_y
+        self.direction_x = dx / distance
+        self.direction_y = dy / distance
         self.speed = speed
         self.damage = self.DAMAGE if damage is None else damage
+        self.snare_duration = self.SNARE_DURATION if snare_duration is None else snare_duration
         self.alive = True
 
     def update(self, delta_time):
@@ -455,10 +460,18 @@ class WorldTreeSeedProjectile:
         screen_x, screen_y = camera.world_to_screen(self.x, self.y)
         x = int(round(screen_x))
         y = int(round(screen_y))
-        tail_x = x - int(self.direction_x * 20)
-        tail_y = y - int(self.direction_y * 20)
-        draw_line(tail_x, tail_y, x, y, 80, 145, 55)
-        draw_circle(x, y, self.RADIUS, 58, 126, 48, 240, True)
-        draw_circle(x - 3, y + 3, 5, 177, 229, 106, 250, True)
-        draw_line(x, y + self.RADIUS, x + int(self.direction_x * 10),
-                  y + self.RADIUS + int(self.direction_y * 10), 199, 242, 132)
+        normal_x = -self.direction_y
+        normal_y = self.direction_x
+        tail_x = x - int(self.direction_x * 40)
+        tail_y = y - int(self.direction_y * 40)
+        draw_line(tail_x, tail_y, x, y, 74, 105, 47)
+        draw_line(tail_x + int(normal_x * 4), tail_y + int(normal_y * 4),
+                  x, y, 126, 164, 67)
+        for distance, side in ((12, -1), (25, 1), (35, -1)):
+            branch_x = x - int(self.direction_x * distance)
+            branch_y = y - int(self.direction_y * distance)
+            tip_x = branch_x + int(normal_x * side * 13)
+            tip_y = branch_y + int(normal_y * side * 13)
+            draw_line(branch_x, branch_y, tip_x, tip_y, 111, 150, 58)
+        draw_circle(x, y, self.RADIUS, 78, 118, 47, 245, True)
+        draw_circle(x, y, 5, 174, 218, 91, 255, True)
