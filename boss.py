@@ -1,7 +1,7 @@
 import math
 import random
 
-from pico2d import draw_circle, load_image
+from pico2d import draw_circle, draw_line, load_image
 
 from game_config import SCREEN_HEIGHT, SCREEN_WIDTH, WORLD_HEIGHT, WORLD_WIDTH, asset_path
 
@@ -283,6 +283,7 @@ class WorldTreeBoss:
     PATTERN_INTERVAL = 5.0
     SUMMON_INTERVAL = 4.0
     THORN_INTERVAL = 7.5
+    SEED_VOLLEY_INTERVAL = 10.0
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("world_tree_boss_sheet.png"))
@@ -298,6 +299,7 @@ class WorldTreeBoss:
         self.phase_two = False
         self.fight_elapsed = 0.0
         self.thorn_timer = 4.0
+        self.seed_volley_timer = 8.0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
@@ -317,6 +319,11 @@ class WorldTreeBoss:
         if self.thorn_timer <= 0:
             self.thorn_timer = 5.5 if self.phase_two else self.THORN_INTERVAL
             events.append(("thorn_strike", target_x, target_y))
+
+        self.seed_volley_timer -= delta_time
+        if self.seed_volley_timer <= 0:
+            self.seed_volley_timer = 7.0 if self.phase_two else self.SEED_VOLLEY_INTERVAL
+            events.append(("seed_volley", target_x, target_y))
 
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
@@ -421,3 +428,37 @@ class BloodProjectile:
         y = int(round(screen_y))
         draw_circle(x, y, self.RADIUS, 104, 20, 33, 235, True)
         draw_circle(x - 2, y + 2, 4, 255, 104, 115, 245, True)
+
+
+class WorldTreeSeedProjectile:
+    DAMAGE = 14
+    RADIUS = 13
+
+    def __init__(self, x, y, direction_x, direction_y, speed=330, damage=None):
+        self.x = x
+        self.y = y
+        self.direction_x = direction_x
+        self.direction_y = direction_y
+        self.speed = speed
+        self.damage = self.DAMAGE if damage is None else damage
+        self.alive = True
+
+    def update(self, delta_time):
+        self.x += self.direction_x * self.speed * delta_time
+        self.y += self.direction_y * self.speed * delta_time
+        if (self.x < -self.RADIUS or self.x > WORLD_WIDTH + self.RADIUS
+                or self.y < -self.RADIUS or self.y > WORLD_HEIGHT + self.RADIUS):
+            self.alive = False
+        return self.alive
+
+    def draw(self, camera):
+        screen_x, screen_y = camera.world_to_screen(self.x, self.y)
+        x = int(round(screen_x))
+        y = int(round(screen_y))
+        tail_x = x - int(self.direction_x * 20)
+        tail_y = y - int(self.direction_y * 20)
+        draw_line(tail_x, tail_y, x, y, 80, 145, 55)
+        draw_circle(x, y, self.RADIUS, 58, 126, 48, 240, True)
+        draw_circle(x - 3, y + 3, 5, 177, 229, 106, 250, True)
+        draw_line(x, y + self.RADIUS, x + int(self.direction_x * 10),
+                  y + self.RADIUS + int(self.direction_y * 10), 199, 242, 132)

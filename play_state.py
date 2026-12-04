@@ -8,7 +8,7 @@ from pico2d import clear_canvas, draw_circle, draw_line, draw_rectangle, load_im
 
 import camera
 import audio_manager
-from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile
+from boss import BloodProjectile, ExperienceVacuumItem, RecoveryItem, SlimeKing, SupplyChest, VampireBoss, WorldTreeBoss, BossBatProjectile, WorldTreeSeedProjectile
 import game_framework
 import pixel_ui
 
@@ -370,13 +370,13 @@ def update(delta_time):
 def _update_projectiles(delta_time):
     surviving_projectiles = []
     for projectile in _projectiles:
-        if isinstance(projectile, (BossBatProjectile, BloodProjectile)):
+        if isinstance(projectile, (BossBatProjectile, BloodProjectile, WorldTreeSeedProjectile)):
             still_active = projectile.update(delta_time)
             if still_active:
                 player_dx = _player.x - projectile.x
                 player_dy = _player.y - projectile.y
                 if player_dx * player_dx + player_dy * player_dy < 42 ** 2:
-                    _damage_player(projectile.DAMAGE)
+                    _damage_player(getattr(projectile, "damage", projectile.DAMAGE))
                     still_active = False
             if still_active:
                 surviving_projectiles.append(projectile)
@@ -542,7 +542,7 @@ def _update_boss_actor(boss_actor, delta_time):
             _damage_boss_landing(event_x, event_y)
         elif event == "pulse":
             _damage_boss_pulse(event_x, event_y)
-        elif event in ("bat_swarm", "blood_barrage"):
+        elif event in ("bat_swarm", "blood_barrage", "seed_volley"):
             _apply_boss_pattern(event, event_x, event_y, boss_actor)
         elif event == "blood_drain":
             drain_distance = math.hypot(_player.x - boss_actor.x, _player.y - boss_actor.y)
@@ -1029,7 +1029,7 @@ def _companion_positions(level):
 def _update_companions(delta_time, level):
     while len(_companion_timers) < level:
         _companion_timers.append(0.0)
-    enemies = _active_enemies()
+    enemies = [enemy for enemy in _active_enemies() if not isinstance(enemy, SupplyChest)]
     for index, (companion_x, companion_y) in enumerate(_companion_positions(level)):
         _companion_timers[index] = max(0.0, _companion_timers[index] - delta_time)
         if _companion_timers[index] > 0 or not enemies:
@@ -1044,10 +1044,11 @@ def _update_companions(delta_time, level):
             continue
         _projectiles.append(
             CompanionBullet(companion_x, companion_y, target.x, target.y,
+                            damage=2.0 + level * 0.55,
                             image_size=8 * range_multiplier,
                             max_distance=700 * range_multiplier)
         )
-        _companion_timers[index] = 0.75
+        _companion_timers[index] = max(0.5, 0.72 - (level - 1) * 0.055)
 
 
 def _update_ability_effects(delta_time):
@@ -1065,7 +1066,7 @@ def _update_ability_effects(delta_time):
     lightning_level = _player.ability_levels["chain_lightning"]
     if lightning_level:
         _lightning_timer += delta_time
-        lightning_interval = _skill_cooldown(max(1.6, 4.2 - (lightning_level - 1) * 0.55))
+        lightning_interval = _skill_cooldown(max(1.35, 3.6 - (lightning_level - 1) * 0.55))
         if _lightning_timer >= lightning_interval and _fire_chain_lightning(lightning_level):
             _lightning_timer = 0.0
 
@@ -1141,7 +1142,7 @@ def _fire_chain_lightning(level):
             break
 
         _add_lightning_arc(source_x, source_y, current_target.x, current_target.y)
-        damage = _scaled_damage((3.0 + level * 1.25) * (0.82 ** chain_index))
+        damage = _scaled_damage((4.2 + level * 1.55) * (0.9 ** chain_index))
         _damage_enemy(current_target, damage)
         hit_targets.add(id(current_target))
         source_x, source_y = current_target.x, current_target.y
@@ -1787,7 +1788,7 @@ def _draw_game_clear():
             title = _UPGRADE_INFO[ability_id][0]
             pixel_ui.draw_text(f"{title}  x{count}", x, y, (232, 239, 218), scale=0.72)
 
-    pixel_ui.draw_text_center("Enter / Esc  타이틀로", SCREEN_WIDTH / 2, 132, (153, 191, 142), scale=0.75)
+    pixel_ui.draw_text_center("엔터 또는 이스케이프를 눌러 제목 화면으로", SCREEN_WIDTH / 2, 132, (153, 191, 142), scale=0.72)
 
 
 def _draw_companions():
@@ -1877,6 +1878,24 @@ def _spawn_vampire_bat_swarm(orientation, safe_lane=4):
                 _projectiles.append(BossBatProjectile(x, y, 0, -1, speed=760))
 
 
+def _spawn_world_seed_volley(boss_actor):
+    angle_to_player = math.atan2(_player.y - boss_actor.y, _player.x - boss_actor.x)
+    projectile_count = 7 if boss_actor.phase_two else 5
+    center_index = projectile_count // 2
+    spread_step = 0.16 if boss_actor.phase_two else 0.19
+    for index in range(projectile_count):
+        spread = (index - center_index) * spread_step
+        angle = angle_to_player + spread
+        _projectiles.append(WorldTreeSeedProjectile(
+            boss_actor.x,
+            boss_actor.y,
+            math.cos(angle),
+            math.sin(angle),
+            speed=390 if boss_actor.phase_two else 330,
+            damage=18 if boss_actor.phase_two else 14,
+        ))
+
+
 def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
     global _world_poison_margin
 
@@ -1907,6 +1926,16 @@ def _apply_boss_pattern(event, event_x, event_y, boss_actor=None):
             "remaining": 0.42,
             "duration": 0.42,
             "color": (208, 54, 75),
+        })
+    elif event == "seed_volley":
+        _spawn_world_seed_volley(boss_actor)
+        _skill_rings.append({
+            "x": event_x,
+            "y": event_y,
+            "radius": 95,
+            "remaining": 0.32,
+            "duration": 0.32,
+            "color": (145, 221, 88),
         })
 
 

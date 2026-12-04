@@ -150,7 +150,7 @@ class CompanionBullet:
     DAMAGE = 1.5
     RADIUS = 5
 
-    def __init__(self, x, y, target_x, target_y, image_size=8, max_distance=700):
+    def __init__(self, x, y, target_x, target_y, damage=None, image_size=8, max_distance=700):
         dx = target_x - x
         dy = target_y - y
         distance = math.hypot(dx, dy) or 1
@@ -160,7 +160,7 @@ class CompanionBullet:
         self.direction_y = dy / distance
         self.distance_travelled = 0.0
         self.max_distance = max_distance
-        self.damage = self.DAMAGE
+        self.damage = self.DAMAGE if damage is None else damage
         self.image_size = image_size
 
     def update(self, delta_time):
