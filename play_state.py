@@ -21,7 +21,6 @@ from weapon import AxeProjectile, BombProjectile, CompanionBullet, LaserBeam, dr
 
 
 MAX_SLIMES = 220
-WORLD_TREE_MINION_RESERVE = 72
 WORLD_TREE_SUMMON_COUNT = 18
 SPAWN_INTERVAL = 0.22
 SPAWN_START_INTERVAL = 0.82
@@ -324,17 +323,11 @@ def update(delta_time):
     if _boss is None:
         spawn_interval = _current_spawn_interval()
         spawn_cap = MAX_SLIMES
-        if _stage == 3:
-            spawn_cap -= WORLD_TREE_MINION_RESERVE
         if len(_slimes) >= spawn_cap:
             _spawn_timer = min(_spawn_timer, spawn_interval)
         elif _spawn_timer >= spawn_interval:
             _spawn_timer -= spawn_interval
-            batch_count = 1
-            if _elapsed >= 60:
-                batch_count = 3
-            elif _elapsed >= 30:
-                batch_count = 2
+            batch_count = _spawn_batch_count(_elapsed, _stage)
             for _ in range(batch_count):
                 if len(_slimes) >= spawn_cap:
                     break
@@ -671,6 +664,16 @@ def _damage_boss_pulse(x, y):
 def _current_spawn_interval():
     progress = min(1.0, _elapsed / SPAWN_RAMP_SECONDS)
     return SPAWN_START_INTERVAL - (SPAWN_START_INTERVAL - SPAWN_INTERVAL) * progress
+
+
+def _spawn_batch_count(elapsed, stage):
+    if elapsed >= 60:
+        time_batch = 3
+    elif elapsed >= 30:
+        time_batch = 2
+    else:
+        time_batch = 1
+    return time_batch + max(0, stage - 1)
 
 
 def _build_slime_buckets(cell_size):
