@@ -35,8 +35,9 @@ MAX_REVIVE_LEVEL = 1
 LASER_BASE_RANGE = 420
 LASER_RANGE_PER_LEVEL = 55
 DRAIN_BREAK_RANGE_MULTIPLIER = 1.75
-ICE_BURST_DURATION = 0.38
-ICE_BURST_GAP = 0.25
+ICE_BURST_DURATION = 0.18
+ICE_BURST_GAP = 1.2
+ICE_FREEZE_DURATION = 0.55
 HEALTH_REGEN_PER_SECOND = 0.005
 BOSS_LEVEL_REQUIREMENTS = (10, 25, 40)
 BOSS_JUMP_DAMAGE = 25
@@ -62,9 +63,9 @@ _damage_timer = 0.0
 _game_over = False
 _game_over_choice = 0
 _game_clear = False
-_clear_timer = 0.0
 _level_up_pending = 0
 _upgrade_choices = []
+_upgrade_history = []
 _bomb_timer = 0.0
 _shockwave_timer = 0.0
 _lightning_timer = 0.0
@@ -115,8 +116,8 @@ def enter():
     global _player, _camera, _slimes, _projectiles, _laser_beams, _experience_orbs
     global _skill_rings, _pressed_keys
     global _elapsed, _spawn_timer
-    global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear, _clear_timer
-    global _level_up_pending, _upgrade_choices, _bomb_timer, _shockwave_timer, _ice_burst_timer
+    global _attack_timer, _damage_timer, _game_over, _game_over_choice, _game_clear
+    global _level_up_pending, _upgrade_choices, _upgrade_history, _bomb_timer, _shockwave_timer, _ice_burst_timer
     global _lightning_timer, _lightning_arcs
     global _ice_damage_cooldowns
     global _companion_timers
@@ -149,11 +150,11 @@ def enter():
     _game_over = False
     _game_over_choice = 0
     _game_clear = False
-    _clear_timer = 0.0
     _invincible = False
     _revive_used = False
     _level_up_pending = 0
     _upgrade_choices = []
+    _upgrade_history = []
     _bomb_timer = 0.0
     _shockwave_timer = 0.0
     _lightning_timer = 0.0
@@ -209,6 +210,10 @@ def handle_events(event):
     if event.type == SDL_KEYDOWN:
         was_pressed = event.key in _pressed_keys
         _pressed_keys.add(event.key)
+        if _game_clear:
+            if event.key in (SDLK_RETURN, SDLK_SPACE, SDLK_ESCAPE):
+                game_framework.change_state(title_state)
+            return
         if _game_over:
             if event.key in (SDLK_UP, SDLK_w):
                 _game_over_choice = 0
@@ -253,12 +258,9 @@ def _resume_game():
 
 def update(delta_time):
     global _elapsed, _spawn_timer, _attack_timer, _damage_timer
-    global _game_over, _game_clear, _clear_timer
+    global _game_over, _game_clear
 
     if _game_clear:
-        _clear_timer -= delta_time
-        if _clear_timer <= 0:
-            game_framework.change_state(title_state)
         return
 
     if _game_over or _level_up_pending:
@@ -295,7 +297,7 @@ def update(delta_time):
         dx = _player.x - slime.x
         dy = _player.y - slime.y
         if ice_pulse_active and dx * dx + dy * dy <= ice_radius * ice_radius:
-            slime.freeze_remaining = max(slime.freeze_remaining, 1.2)
+            slime.freeze_remaining = max(slime.freeze_remaining, ICE_FREEZE_DURATION)
         separation_x, separation_y = _slime_separation(slime_index, slime, slime_buckets)
         if slime.freeze_remaining <= 0:
             slime.update(
@@ -561,6 +563,19 @@ def _update_boss_actor(boss_actor, delta_time):
                 "radius": 125,
                 "remaining": 0.9,
                 "duration": 0.9,
+                "damage": 22,
+                "color": (127, 190, 91),
+                "triggered": False,
+            })
+        elif event == "thorn_strike":
+            _root_bursts.append({
+                "x": event_x,
+                "y": event_y,
+                "radius": 100,
+                "remaining": 0.75,
+                "duration": 0.75,
+                "damage": 32 if boss_actor.phase_two else 26,
+                "color": (238, 112, 82),
                 "triggered": False,
             })
         elif event == "root_barrage":
@@ -580,6 +595,8 @@ def _update_boss_actor(boss_actor, delta_time):
                     "radius": 78,
                     "remaining": 0.85,
                     "duration": 0.85,
+                    "damage": 22,
+                    "color": (127, 190, 91),
                     "triggered": False,
                 })
         elif event == "world_tree_awaken":
@@ -795,7 +812,7 @@ def _heal_from_kill():
 
 
 def _defeat_boss(defeated_boss):
-    global _boss, _boss_clone, _stage, _boss_spawned, _game_clear, _clear_timer
+    global _boss, _boss_clone, _stage, _boss_spawned, _game_clear
     global _slimes, _spawn_timer, _projectiles, _laser_beams
 
     if defeated_boss is _boss_clone:
@@ -832,7 +849,6 @@ def _defeat_boss(defeated_boss):
         _spawn_timer = 0.0
     else:
         _game_clear = True
-        _clear_timer = 3.0
         _slimes = []
         _projectiles = []
         _laser_beams = []
@@ -1284,6 +1300,7 @@ def _select_upgrade(index):
         return
 
     ability_id = _upgrade_choices[index]
+    _upgrade_history.append(ability_id)
     if ability_id == "ice" and _player.ability_levels["ice"] == 0:
         _ice_burst_timer = ICE_BURST_DURATION
     if ability_id == "laser" and _player.ability_levels["laser"] == 0:
@@ -1631,12 +1648,23 @@ def _draw_skill_effects():
         for bolt in (arc["points"], *arc["branches"]):
             points = [_camera.world_to_screen(x, y) for x, y in bolt]
             for start, end in zip(points, points[1:]):
+                delta_x = end[0] - start[0]
+                delta_y = end[1] - start[1]
+                length = math.hypot(delta_x, delta_y) or 1
+                normal_x = -delta_y / length
+                normal_y = delta_x / length
+                for offset in (-4, 0, 4):
+                    draw_line(
+                        int(start[0] + normal_x * offset),
+                        int(start[1] + normal_y * offset),
+                        int(end[0] + normal_x * offset),
+                        int(end[1] + normal_y * offset),
+                        20,
+                        int(90 + 100 * brightness),
+                        255,
+                    )
                 draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
-                          20, int(65 + 75 * brightness), 255)
-                draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
-                          int(65 + 110 * brightness), int(155 + 75 * brightness), 255)
-                draw_line(int(start[0]), int(start[1]), int(end[0]), int(end[1]),
-                          int(160 + 85 * brightness), int(220 + 35 * brightness), 255)
+                          int(155 + 100 * brightness), int(225 + 30 * brightness), 255)
 
     for boss_actor in (_boss, _boss_clone):
         if isinstance(boss_actor, VampireBoss) and boss_actor.drain_remaining > 0:
@@ -1675,6 +1703,7 @@ def _draw_skill_effects():
         for burst in _root_bursts:
             screen_x, screen_y = _camera.world_to_screen(burst["x"], burst["y"])
             progress = 1 - burst["remaining"] / burst["duration"]
+            color = burst.get("color", (127, 190, 91))
             if burst["triggered"]:
                 pulse = max(0.0, min(1.0, burst["remaining"] / 0.32))
                 for index in range(10):
@@ -1682,11 +1711,11 @@ def _draw_skill_effects():
                     branch_x = screen_x + math.cos(angle) * 40 * (1 - pulse)
                     branch_y = screen_y + math.sin(angle) * 40 * (1 - pulse)
                     draw_circle(int(round(branch_x)), int(round(branch_y)),
-                                int(round(12 * pulse)), 98, 62, 42, 220, True)
+                                int(round(12 * pulse)), *color, 220, True)
             else:
                 radius = int(round(burst["radius"] * progress))
                 draw_circle(int(round(screen_x)), int(round(screen_y)),
-                            max(8, radius), 127, 190, 91, 120, True)
+                            max(8, radius), *color, 120, True)
 
 
 def _draw_game_over():
@@ -1719,10 +1748,42 @@ def _draw_game_over():
 
 def _draw_game_clear():
     draw_rectangle(0, 0, SCREEN_WIDTH, SCREEN_HEIGHT, 8, 17, 18, 230, filled=True)
-    draw_rectangle(250, 220, 1030, 500, 25, 43, 37, 250, filled=True)
-    draw_rectangle(250, 220, 1030, 500, 255, 220, 130)
-    pixel_ui.draw_text_center("GAME CLEAR", SCREEN_WIDTH / 2, 382, (255, 227, 120), scale=2.0)
-    pixel_ui.draw_text_center("세계의 나무를 쓰러뜨렸다", SCREEN_WIDTH / 2, 318, (226, 218, 172), scale=0.95)
+    panel_left, panel_bottom = 190, 105
+    panel_right, panel_top = 1090, 615
+    draw_rectangle(panel_left, panel_bottom, panel_right, panel_top, 25, 43, 37, 250, filled=True)
+    draw_rectangle(panel_left, panel_bottom, panel_right, panel_top, 255, 220, 130)
+    pixel_ui.draw_text_center("GAME CLEAR", SCREEN_WIDTH / 2, 558, (255, 227, 120), scale=1.65)
+    pixel_ui.draw_text_center("세계의 나무를 쓰러뜨렸다", SCREEN_WIDTH / 2, 524, (226, 218, 172), scale=0.9)
+
+    minutes = int(_elapsed // 60)
+    seconds = int(_elapsed % 60)
+    pixel_ui.draw_text_center(
+        f"클리어 시간  {minutes:02d}:{seconds:02d}     최종 레벨  {_player.level}",
+        SCREEN_WIDTH / 2,
+        475,
+        (255, 227, 120),
+        scale=1.0,
+    )
+    pixel_ui.draw_text("선택한 증강", panel_left + 60, 428, (145, 220, 177), scale=0.9)
+
+    upgrade_counts = {}
+    for ability_id in _upgrade_history:
+        upgrade_counts[ability_id] = upgrade_counts.get(ability_id, 0) + 1
+    picked_upgrades = list(upgrade_counts.items())
+    if not picked_upgrades:
+        pixel_ui.draw_text_center("기록된 증강이 없습니다", SCREEN_WIDTH / 2, 350, (190, 199, 183), scale=0.85)
+    else:
+        column_count = 2
+        rows_per_column = (len(picked_upgrades) + column_count - 1) // column_count
+        for index, (ability_id, count) in enumerate(picked_upgrades):
+            column = index // rows_per_column
+            row = index % rows_per_column
+            x = panel_left + 68 + column * 435
+            y = 390 - row * 27
+            title = _UPGRADE_INFO[ability_id][0]
+            pixel_ui.draw_text(f"{title}  x{count}", x, y, (232, 239, 218), scale=0.72)
+
+    pixel_ui.draw_text_center("Enter / Esc  타이틀로", SCREEN_WIDTH / 2, 132, (153, 191, 142), scale=0.75)
 
 
 def _draw_companions():
@@ -1886,7 +1947,7 @@ def _update_world_tree_patterns(delta_time):
         if burst["remaining"] <= 0 and not burst["triggered"]:
             burst["triggered"] = True
             if math.hypot(_player.x - burst["x"], _player.y - burst["y"]) < burst["radius"]:
-                _damage_player(22)
+                _damage_player(burst.get("damage", 22))
             burst["remaining"] = 0.32
         if burst["remaining"] > 0:
             surviving_bursts.append(burst)

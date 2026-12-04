@@ -282,6 +282,7 @@ class WorldTreeBoss:
     MAX_HEALTH = 2700
     PATTERN_INTERVAL = 5.0
     SUMMON_INTERVAL = 4.0
+    THORN_INTERVAL = 7.5
 
     def __init__(self, x, y):
         self.image = load_image(asset_path("world_tree_boss_sheet.png"))
@@ -296,6 +297,7 @@ class WorldTreeBoss:
         self.motion_state = "idle"
         self.phase_two = False
         self.fight_elapsed = 0.0
+        self.thorn_timer = 4.0
 
     def update(self, delta_time, target_x, target_y):
         self.animation_time += delta_time
@@ -310,6 +312,11 @@ class WorldTreeBoss:
         if self.summon_timer <= 0:
             self.summon_timer = 3.2 if self.phase_two else self.SUMMON_INTERVAL
             events.append(("world_summon", self.x, self.y))
+
+        self.thorn_timer -= delta_time
+        if self.thorn_timer <= 0:
+            self.thorn_timer = 5.5 if self.phase_two else self.THORN_INTERVAL
+            events.append(("thorn_strike", target_x, target_y))
 
         self.pattern_timer -= delta_time
         if self.pattern_timer <= 0:
