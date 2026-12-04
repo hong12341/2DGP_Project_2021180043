@@ -11,7 +11,7 @@ FONT_SOURCE_TEXT = (
     "모든무기크기와사거리증가쓰러지면중앙에서한번부활따라다니며총으로적공격보스외적느려짐처치시체력회복적을끌어당겨가둠"
     "\uD761\uD608\uBE14\uB799\uD640"
 )
-GLYPH_CHARS = "0123456789 /%()" + "".join(dict.fromkeys(FONT_SOURCE_TEXT))
+GLYPH_CHARS = "0123456789 /%()S" + "".join(dict.fromkeys(FONT_SOURCE_TEXT))
 CELL_WIDTH = 48
 CELL_HEIGHT = 56
 COLUMNS = 16
