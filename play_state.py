@@ -223,12 +223,12 @@ def handle_events(event):
             elif event.key == SDLK_1:
                 _resume_game()
             elif event.key == SDLK_2:
-                game_framework.change_state(title_state)
+                enter()
             elif event.key in (SDLK_RETURN, SDLK_SPACE):
                 if _game_over_choice == 0:
                     _resume_game()
                 else:
-                    game_framework.change_state(title_state)
+                    enter()
             elif event.key == SDLK_ESCAPE:
                 game_framework.change_state(title_state)
             return
@@ -1765,7 +1765,7 @@ def _draw_game_over():
 
     choices = (
         ("1  이어하기", 300),
-        ("2  제목 화면", 220),
+        ("2  다시하기", 220),
     )
     for index, (label, bottom) in enumerate(choices):
         color = (69, 103, 70) if index == _game_over_choice else (37, 61, 52)
@@ -1773,7 +1773,6 @@ def _draw_game_over():
         draw_rectangle(430, bottom, 850, bottom + 58, *color, filled=True)
         draw_rectangle(430, bottom, 850, bottom + 58, *border)
         pixel_ui.draw_text_center(label, SCREEN_WIDTH / 2, bottom + 29, (244, 239, 213), scale=0.95)
-    pixel_ui.draw_text_center("엔터로 선택  ESC 제목 화면", SCREEN_WIDTH / 2, 195, (153, 191, 142), scale=0.72)
 
 
 def _draw_game_clear():
@@ -1813,7 +1812,7 @@ def _draw_game_clear():
             title = _UPGRADE_INFO[ability_id][0]
             pixel_ui.draw_text(f"{title}  x{count}", x, y, (232, 239, 218), scale=0.72)
 
-    pixel_ui.draw_text_center("엔터 또는 ESC를 눌러 제목 화면으로", SCREEN_WIDTH / 2, 132, (153, 191, 142), scale=0.72)
+    pixel_ui.draw_text_center("엔터 또는 ESC를 눌러 타이틀로", SCREEN_WIDTH / 2, 132, (153, 191, 142), scale=0.72)
 
 
 def _draw_companions():
