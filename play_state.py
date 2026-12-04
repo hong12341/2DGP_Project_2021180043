@@ -673,7 +673,8 @@ def _spawn_batch_count(elapsed, stage):
         time_batch = 2
     else:
         time_batch = 1
-    return time_batch + max(0, stage - 1)
+    stage_bonus = 0 if stage <= 1 else stage
+    return time_batch + stage_bonus
 
 
 def _build_slime_buckets(cell_size):
